@@ -1,5 +1,8 @@
 export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "http://localhost:4000";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") ||
+  (process.env.NODE_ENV === "production"
+    ? "https://storx-api.vercel.app"
+    : "http://localhost:4000");
 
 const TOKEN_KEY = "storx_dev_token";
 
