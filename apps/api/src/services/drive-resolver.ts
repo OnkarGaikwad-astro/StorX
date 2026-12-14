@@ -1,0 +1,47 @@
+import { DriveAdapter, GoogleDriveAdapter } from "@storx/drive-adapter";
+import { StorageMode, StorXError } from "@storx/shared";
+import { AppContext } from "../context.js";
+import { DriveConnectionRepository } from "./drive-connection.repository.js";
+import { TokenEncryptionService } from "./token-encryption.service.js";
+
+export async function resolveDriveForDeveloper(
+  ctx: AppContext,
+  developerId: string,
+  preferredMode?: StorageMode
+): Promise<{ drive: DriveAdapter; mode: StorageMode }> {
+  if (preferredMode === "local_sandbox") {
+    return { drive: ctx.sandboxDrive, mode: "local_sandbox" };
+  }
+
+  const repo = new DriveConnectionRepository(ctx.db);
+  const crypto = new TokenEncryptionService(ctx.config.TOKEN_ENCRYPTION_KEY);
+  const conn = await repo.findByDeveloperId(developerId);
+
+  if (conn && conn.status === "revoked") {
+    throw new StorXError(
+      "DRIVE_AUTH_REVOKED",
+      "Your Google Drive authorization was revoked. Please reconnect in Integrations.",
+      401
+    );
+  }
+
+  if (conn && conn.status === "connected" && ctx.config.googleOAuthConfigured) {
+    const refreshToken = crypto.decrypt(conn.encrypted_refresh_token);
+    const drive = new GoogleDriveAdapter({
+      clientId: ctx.config.GOOGLE_CLIENT_ID,
+      clientSecret: ctx.config.GOOGLE_CLIENT_SECRET,
+      refreshToken,
+    });
+    return { drive, mode: "google_drive" };
+  }
+
+  if (preferredMode === "google_drive") {
+    throw new StorXError(
+      "DRIVE_NOT_CONNECTED",
+      "Google Drive is not connected for this project. Connect Google Drive in Integrations.",
+      400
+    );
+  }
+
+  return { drive: ctx.sandboxDrive, mode: "local_sandbox" };
+}

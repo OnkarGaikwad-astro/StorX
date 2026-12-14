@@ -1,0 +1,1088 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import {
+  ArrowUpDown,
+  Columns3,
+  Database,
+  Download,
+  Edit3,
+  Filter,
+  Plus,
+  RefreshCw,
+  Search,
+  Table2,
+  Trash2,
+} from "lucide-react";
+import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
+import { apiFetch, ColumnDef, getAuthToken, Project, TableInfo } from "@/lib/api";
+
+const COLUMN_TYPES: ColumnDef["type"][] = [
+  "uuid",
+  "string",
+  "integer",
+  "float",
+  "boolean",
+  "text",
+  "timestamp",
+  "date",
+  "json",
+];
+
+const FILTER_OPS = [
+  { value: "eq", label: "equals" },
+  { value: "neq", label: "not equals" },
+  { value: "ilike", label: "contains (ilike)" },
+  { value: "gt", label: ">" },
+  { value: "gte", label: ">=" },
+  { value: "lt", label: "<" },
+  { value: "lte", label: "<=" },
+  { value: "is_null", label: "is null" },
+];
+
+export default function DatabaseExplorerPage() {
+  const params = useParams<{ projectId: string }>();
+  const router = useRouter();
+  const projectId = params.projectId;
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [tables, setTables] = useState<TableInfo[]>([]);
+  const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"data" | "schema">("data");
+  const [records, setRecords] = useState<Record<string, unknown>[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [orderBy, setOrderBy] = useState<string>("");
+  const [orderDir, setOrderDir] = useState<"asc" | "desc">("asc");
+  const [filterCol, setFilterCol] = useState<string>("");
+  const [filterOp, setFilterOp] = useState<string>("eq");
+  const [filterVal, setFilterVal] = useState<string>("");
+  const [showFilterBar, setShowFilterBar] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Create table modal
+  const [showCreateTable, setShowCreateTable] = useState(false);
+  const [newTableName, setNewTableName] = useState("");
+  const [newColumns, setNewColumns] = useState<ColumnDef[]>([
+    { name: "id", type: "uuid", nullable: false, unique: true },
+    { name: "name", type: "string", nullable: false, unique: false },
+    { name: "email", type: "string", nullable: false, unique: true },
+  ]);
+
+  // Add column modal
+  const [showAddColumn, setShowAddColumn] = useState(false);
+  const [addColDef, setAddColDef] = useState<ColumnDef>({
+    name: "",
+    type: "string",
+    nullable: true,
+    unique: false,
+  });
+
+  // Rename table modal
+  const [showRenameTable, setShowRenameTable] = useState(false);
+  const [renameTableTo, setRenameTableTo] = useState("");
+
+  // Insert record modal
+  const [showInsert, setShowInsert] = useState(false);
+  const [insertValues, setInsertValues] = useState<Record<string, string>>({});
+
+  // Inspect / Edit JSON modal
+  const [editingRecord, setEditingRecord] = useState<Record<string, unknown> | null>(null);
+  const [editPatchJson, setEditPatchJson] = useState("");
+
+  const pageSize = 25;
+
+  const flashNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 3500);
+  };
+
+  const loadTables = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [proj, tbls] = await Promise.all([
+        apiFetch<Project>(`/api/v1/projects/${projectId}`),
+        apiFetch<TableInfo[]>(`/api/v1/projects/${projectId}/database/tables`),
+      ]);
+      setProject(proj);
+      setTables(tbls);
+      if (tbls.length > 0 && !selectedTable) {
+        setSelectedTable(tbls[0]!.schema.name);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load tables");
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId, selectedTable]);
+
+  const loadRecords = useCallback(async () => {
+    if (!selectedTable) {
+      setRecords([]);
+      setTotal(0);
+      return;
+    }
+    try {
+      const qs = new URLSearchParams({
+        limit: String(pageSize),
+        offset: String(page * pageSize),
+      });
+      if (orderBy) {
+        qs.set("orderBy", orderBy);
+        qs.set("orderDir", orderDir);
+      }
+      if (filterCol && filterOp && (filterOp === "is_null" || filterVal !== "")) {
+        qs.set("filterCol", filterCol);
+        qs.set("filterOp", filterOp);
+        if (filterOp !== "is_null") {
+          qs.set("filterVal", filterOp === "ilike" && !filterVal.includes("%") ? `%${filterVal}%` : filterVal);
+        }
+      }
+
+      const res = await apiFetch<{ records: Record<string, unknown>[]; total: number }>(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(selectedTable)}/records?${qs.toString()}`
+      );
+      setRecords(res.records);
+      setTotal(res.total);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load records");
+    }
+  }, [projectId, selectedTable, page, orderBy, orderDir, filterCol, filterOp, filterVal]);
+
+  useEffect(() => {
+    if (!getAuthToken()) {
+      router.push("/login");
+      return;
+    }
+    loadTables();
+  }, [loadTables, router]);
+
+  useEffect(() => {
+    loadRecords();
+  }, [loadRecords]);
+
+  const activeTable = tables.find((t) => t.schema.name === selectedTable) ?? null;
+
+  const handleCreateTable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/projects/${projectId}/database/tables`, {
+        method: "POST",
+        body: JSON.stringify({
+          name: newTableName.trim(),
+          primaryKey: newColumns[0]?.name || "id",
+          columns: newColumns,
+        }),
+      });
+      const createdName = newTableName.trim();
+      setNewTableName("");
+      setShowCreateTable(false);
+      await loadTables();
+      setSelectedTable(createdName);
+      flashNotice(`Table '${createdName}' created in Drive.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create table");
+    }
+  };
+
+  const handleAddColumn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTable) return;
+    setError(null);
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            addColumns: [
+              {
+                name: addColDef.name.trim(),
+                type: addColDef.type,
+                nullable: addColDef.nullable,
+                unique: addColDef.unique,
+              },
+            ],
+          }),
+        }
+      );
+      setAddColDef({ name: "", type: "string", nullable: true, unique: false });
+      setShowAddColumn(false);
+      await loadTables();
+      flashNotice(`Column '${addColDef.name.trim()}' added.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add column");
+    }
+  };
+
+  const handleRemoveColumn = async (colName: string) => {
+    if (!activeTable) return;
+    if (!confirm(`Remove column '${colName}' from '${activeTable.schema.name}' schema?`)) return;
+    setError(null);
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ removeColumns: [colName] }),
+        }
+      );
+      await loadTables();
+      flashNotice(`Column '${colName}' removed.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove column");
+    }
+  };
+
+  const handleRenameTable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTable || !renameTableTo.trim()) return;
+    setError(null);
+    try {
+      const target = renameTableTo.trim();
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ renameTo: target }),
+        }
+      );
+      setShowRenameTable(false);
+      setSelectedTable(target);
+      await loadTables();
+      flashNotice(`Table renamed to '${target}'.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to rename table");
+    }
+  };
+
+  const handleInsertRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTable) return;
+    setError(null);
+    try {
+      const payload: Record<string, unknown> = {};
+      for (const col of activeTable.schema.columns) {
+        const raw = insertValues[col.name];
+        if (raw === undefined || raw === "") continue;
+        if (col.type === "integer") payload[col.name] = parseInt(raw, 10);
+        else if (col.type === "float") payload[col.name] = parseFloat(raw);
+        else if (col.type === "boolean") payload[col.name] = raw === "true";
+        else if (col.type === "json") payload[col.name] = JSON.parse(raw);
+        else payload[col.name] = raw;
+      }
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}/records`,
+        {
+          method: "POST",
+          body: JSON.stringify({ records: payload }),
+        }
+      );
+      setInsertValues({});
+      setShowInsert(false);
+      await Promise.all([loadTables(), loadRecords()]);
+      flashNotice("Record inserted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Insert failed");
+    }
+  };
+
+  const handleDeleteRecord = async (rec: Record<string, unknown>) => {
+    if (!activeTable) return;
+    const pk = activeTable.schema.primaryKey;
+    const pkVal = rec[pk];
+    if (!confirm(`Delete record where ${pk} = ${String(pkVal)}?`)) return;
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}/records`,
+        {
+          method: "DELETE",
+          body: JSON.stringify({ where: [{ column: pk, op: "eq", value: pkVal }] }),
+        }
+      );
+      await Promise.all([loadTables(), loadRecords()]);
+      flashNotice("Record deleted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!activeTable || !editingRecord) return;
+    const pk = activeTable.schema.primaryKey;
+    const pkVal = editingRecord[pk];
+    try {
+      const patch = JSON.parse(editPatchJson) as Record<string, unknown>;
+      delete patch[pk];
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}/records`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            values: patch,
+            where: [{ column: pk, op: "eq", value: pkVal }],
+          }),
+        }
+      );
+      setEditingRecord(null);
+      await loadRecords();
+      flashNotice("Record updated.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    }
+  };
+
+  const handleDropTable = async (tableName: string) => {
+    if (!confirm(`Drop table "${tableName}" and all its Drive pages?`)) return;
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(tableName)}`,
+        { method: "DELETE" }
+      );
+      setSelectedTable(null);
+      await loadTables();
+      flashNotice(`Table '${tableName}' dropped.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Drop table failed");
+    }
+  };
+
+  const handleExportJson = () => {
+    if (!activeTable) return;
+    const blob = new Blob([JSON.stringify(records, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeTable.schema.name}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const toggleSort = (colName: string) => {
+    if (orderBy === colName) {
+      setOrderDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setOrderBy(colName);
+      setOrderDir("asc");
+    }
+  };
+
+  const filteredRecords = searchQuery.trim()
+    ? records.filter((r) =>
+        JSON.stringify(r).toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : records;
+
+  return (
+    <AppShell projectId={projectId} projectName={project?.name} title="Database Explorer">
+      {error && (
+        <div className="mb-4 p-3 rounded-lg border border-danger/40 bg-danger/10 text-xs text-danger">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="mb-4 p-3 rounded-lg border border-success/40 bg-success/10 text-xs text-success">
+          {notice}
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-12 gap-5">
+        {/* Left Table Navigation */}
+        <div className="lg:col-span-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-textSecondary">
+              Tables ({tables.length})
+            </span>
+            <button
+              onClick={() => setShowCreateTable(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-white text-xs font-medium hover:opacity-90"
+            >
+              <Plus className="w-3.5 h-3.5" /> New
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-border bg-surface divide-y divide-border overflow-hidden">
+            {loading ? (
+              <div className="p-4 text-xs text-textSecondary">Loading tables...</div>
+            ) : tables.length === 0 ? (
+              <div className="p-4 text-xs text-textSecondary">No tables yet.</div>
+            ) : (
+              tables.map((t) => {
+                const active = t.schema.name === selectedTable;
+                return (
+                  <div
+                    key={t.schema.name}
+                    className={`flex items-center justify-between px-3 py-2.5 text-xs cursor-pointer transition-colors ${
+                      active ? "bg-accent/15 text-accent font-medium" : "hover:bg-elevated"
+                    }`}
+                    onClick={() => {
+                      setSelectedTable(t.schema.name);
+                      setPage(0);
+                      setOrderBy("");
+                      setFilterCol("");
+                    }}
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      <Table2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate font-mono">{t.schema.name}</span>
+                    </div>
+                    <span className="font-mono text-[11px] text-textSecondary tabular-nums">
+                      {t.manifest.totalRecords}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Main Workspace */}
+        <div className="lg:col-span-9 space-y-4">
+          {!activeTable ? (
+            <EmptyState
+              icon={Database}
+              title="No table selected"
+              description="Create a table or select an existing table from the left panel to inspect records and schemas."
+              action={
+                <button
+                  onClick={() => setShowCreateTable(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Create Table
+                </button>
+              }
+            />
+          ) : (
+            <>
+              {/* Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-surface">
+                <div className="flex items-center gap-3">
+                  <span className="text-sm font-semibold font-mono">{activeTable.schema.name}</span>
+                  <span className="text-xs text-textSecondary tabular-nums">
+                    {total} rows • v{activeTable.manifest.currentVersion}
+                  </span>
+                  <div className="flex items-center rounded-lg border border-border bg-bg p-0.5 text-xs">
+                    <button
+                      onClick={() => setActiveTab("data")}
+                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                        activeTab === "data"
+                          ? "bg-accent text-white font-medium"
+                          : "text-textSecondary hover:text-textPrimary"
+                      }`}
+                    >
+                      Data
+                    </button>
+                    <button
+                      onClick={() => setActiveTab("schema")}
+                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                        activeTab === "schema"
+                          ? "bg-accent text-white font-medium"
+                          : "text-textSecondary hover:text-textPrimary"
+                      }`}
+                    >
+                      Schema ({activeTable.schema.columns.length})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeTab === "data" && (
+                    <>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-textSecondary absolute left-2.5 top-2" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Quick search..."
+                          className="pl-8 pr-3 py-1.5 rounded-lg border border-border bg-bg text-xs focus:outline-none focus:border-accent w-40"
+                        />
+                      </div>
+                      <button
+                        onClick={() => setShowFilterBar((v) => !v)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs ${
+                          showFilterBar || filterCol
+                            ? "border-accent text-accent bg-accent/10"
+                            : "border-border hover:bg-elevated"
+                        }`}
+                      >
+                        <Filter className="w-3.5 h-3.5" /> Filter
+                      </button>
+                      <button
+                        onClick={handleExportJson}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs hover:bg-elevated"
+                        title="Export visible records to JSON"
+                      >
+                        <Download className="w-3.5 h-3.5" /> JSON
+                      </button>
+                      <button
+                        onClick={() => setShowInsert(true)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-medium hover:opacity-90"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Insert Row
+                      </button>
+                    </>
+                  )}
+                  <button
+                    onClick={() => setShowAddColumn(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs hover:bg-elevated"
+                  >
+                    <Columns3 className="w-3.5 h-3.5" /> Add Column
+                  </button>
+                  <button
+                    onClick={() => {
+                      setRenameTableTo(activeTable.schema.name);
+                      setShowRenameTable(true);
+                    }}
+                    className="p-1.5 rounded-lg border border-border hover:bg-elevated"
+                    title="Rename table"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      loadTables();
+                      loadRecords();
+                    }}
+                    className="p-1.5 rounded-lg border border-border hover:bg-elevated"
+                    title="Refresh"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleDropTable(activeTable.schema.name)}
+                    className="p-1.5 rounded-lg border border-border text-textSecondary hover:text-danger"
+                    title="Drop table"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter Bar */}
+              {activeTab === "data" && showFilterBar && (
+                <div className="p-3 rounded-xl border border-border bg-surface flex flex-wrap items-center gap-2 text-xs">
+                  <select
+                    value={filterCol}
+                    onChange={(e) => setFilterCol(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-bg font-mono"
+                  >
+                    <option value="">Select column...</option>
+                    {activeTable.schema.columns.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={filterOp}
+                    onChange={(e) => setFilterOp(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-bg"
+                  >
+                    {FILTER_OPS.map((op) => (
+                      <option key={op.value} value={op.value}>
+                        {op.label}
+                      </option>
+                    ))}
+                  </select>
+                  {filterOp !== "is_null" && (
+                    <input
+                      type="text"
+                      value={filterVal}
+                      onChange={(e) => setFilterVal(e.target.value)}
+                      placeholder="Value..."
+                      className="px-2.5 py-1.5 rounded-lg border border-border bg-bg font-mono"
+                    />
+                  )}
+                  <button
+                    onClick={() => {
+                      setFilterCol("");
+                      setFilterVal("");
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-border text-textSecondary hover:text-textPrimary"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              {activeTab === "data" ? (
+                <>
+                  <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-border bg-elevated/60 text-textSecondary font-mono">
+                        <tr>
+                          {activeTable.schema.columns.map((col) => (
+                            <th
+                              key={col.name}
+                              onClick={() => toggleSort(col.name)}
+                              className="px-3.5 py-2.5 whitespace-nowrap cursor-pointer hover:text-textPrimary select-none"
+                            >
+                              <div className="inline-flex items-center gap-1">
+                                <span>{col.name}</span>
+                                <span className="text-[10px] opacity-60">({col.type})</span>
+                                <ArrowUpDown className="w-3 h-3 opacity-40" />
+                              </div>
+                            </th>
+                          ))}
+                          <th className="px-3.5 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {filteredRecords.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={activeTable.schema.columns.length + 1}
+                              className="px-4 py-10 text-center text-textSecondary"
+                            >
+                              No records found. Click &quot;Insert Row&quot; to add data.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredRecords.map((rec, idx) => (
+                            <tr key={idx} className="hover:bg-elevated/40">
+                              {activeTable.schema.columns.map((col) => {
+                                const val = rec[col.name];
+                                const display =
+                                  val === null || val === undefined
+                                    ? "null"
+                                    : typeof val === "object"
+                                      ? JSON.stringify(val)
+                                      : String(val);
+                                return (
+                                  <td
+                                    key={col.name}
+                                    className="px-3.5 py-2.5 font-mono max-w-[220px] truncate"
+                                    title={display}
+                                  >
+                                    {val === null || val === undefined ? (
+                                      <span className="text-textSecondary italic">null</span>
+                                    ) : (
+                                      display
+                                    )}
+                                  </td>
+                                );
+                              })}
+                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-2.5">
+                                <button
+                                  onClick={() => {
+                                    setEditingRecord(rec);
+                                    const editable = { ...rec };
+                                    delete editable._created_at;
+                                    delete editable._updated_at;
+                                    delete editable._version;
+                                    setEditPatchJson(JSON.stringify(editable, null, 2));
+                                  }}
+                                  className="text-accent hover:underline"
+                                >
+                                  Inspect / Edit
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteRecord(rec)}
+                                  className="text-danger hover:underline"
+                                >
+                                  Delete
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {total > pageSize && (
+                    <div className="flex items-center justify-between text-xs text-textSecondary">
+                      <span>
+                        Page {page + 1} of {Math.ceil(total / pageSize)} ({total} total)
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          disabled={page === 0}
+                          onClick={() => setPage((p) => Math.max(0, p - 1))}
+                          className="px-3 py-1 rounded-lg border border-border disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          disabled={(page + 1) * pageSize >= total}
+                          onClick={() => setPage((p) => p + 1)}
+                          className="px-3 py-1 rounded-lg border border-border disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                /* Schema & Manifest Tab */
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-border bg-elevated/60 text-textSecondary">
+                        <tr>
+                          <th className="px-4 py-2.5">Column</th>
+                          <th className="px-4 py-2.5">Type</th>
+                          <th className="px-4 py-2.5">Constraints</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {activeTable.schema.columns.map((col) => {
+                          const isPk = col.name === activeTable.schema.primaryKey;
+                          return (
+                            <tr key={col.name}>
+                              <td className="px-4 py-3 font-mono font-medium">{col.name}</td>
+                              <td className="px-4 py-3 font-mono text-textSecondary">{col.type}</td>
+                              <td className="px-4 py-3 space-x-1.5">
+                                {isPk && <StatusBadge status="success" label="Primary Key" />}
+                                {col.unique && !isPk && <StatusBadge status="neutral" label="Unique" />}
+                                {!col.nullable && <StatusBadge status="warning" label="NOT NULL" />}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                {!isPk && (
+                                  <button
+                                    onClick={() => handleRemoveColumn(col.name)}
+                                    className="text-danger hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="p-4 rounded-xl border border-border bg-surface text-xs space-y-2">
+                    <div className="font-semibold">Drive Storage Manifest</div>
+                    <div className="grid sm:grid-cols-3 gap-3 text-textSecondary font-mono">
+                      <div>Schema v{activeTable.schema.version}</div>
+                      <div>Manifest v{activeTable.manifest.currentVersion}</div>
+                      <div>Pages: {activeTable.manifest.pages.length}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Add Column Modal */}
+      {showAddColumn && activeTable && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleAddColumn}
+            className="w-full max-w-md rounded-xl border border-border bg-surface p-6 space-y-4"
+          >
+            <h3 className="text-base font-semibold">
+              Add Column to <span className="font-mono">{activeTable.schema.name}</span>
+            </h3>
+            <div>
+              <label className="block text-xs text-textSecondary mb-1">Column Name</label>
+              <input
+                type="text"
+                required
+                pattern="^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"
+                value={addColDef.name}
+                onChange={(e) => setAddColDef((c) => ({ ...c, name: e.target.value }))}
+                placeholder="role"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-textSecondary mb-1">Type</label>
+              <select
+                value={addColDef.type}
+                onChange={(e) =>
+                  setAddColDef((c) => ({ ...c, type: e.target.value as ColumnDef["type"] }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs"
+              >
+                {COLUMN_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-4 text-xs text-textSecondary">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={addColDef.nullable}
+                  onChange={(e) => setAddColDef((c) => ({ ...c, nullable: e.target.checked }))}
+                />
+                Nullable
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={Boolean(addColDef.unique)}
+                  onChange={(e) => setAddColDef((c) => ({ ...c, unique: e.target.checked }))}
+                />
+                Unique
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddColumn(false)}
+                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+              >
+                Add Column
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Rename Table Modal */}
+      {showRenameTable && activeTable && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRenameTable}
+            className="w-full max-w-sm rounded-xl border border-border bg-surface p-6 space-y-4"
+          >
+            <h3 className="text-base font-semibold">Rename Table</h3>
+            <input
+              type="text"
+              required
+              pattern="^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"
+              value={renameTableTo}
+              onChange={(e) => setRenameTableTo(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs font-mono"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRenameTable(false)}
+                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+              >
+                Rename
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Create Table Modal */}
+      {showCreateTable && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateTable}
+            className="w-full max-w-lg rounded-xl border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <h3 className="text-base font-semibold">Create Database Table</h3>
+            <div>
+              <label className="block text-xs font-medium text-textSecondary mb-1">
+                Table Name
+              </label>
+              <input
+                type="text"
+                required
+                pattern="^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"
+                value={newTableName}
+                onChange={(e) => setNewTableName(e.target.value)}
+                placeholder="users"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-sm font-mono"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-textSecondary">
+                  Columns (first column is Primary Key)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNewColumns((cols) => [
+                      ...cols,
+                      { name: "", type: "string", nullable: true, unique: false },
+                    ])
+                  }
+                  className="text-xs text-accent hover:underline"
+                >
+                  + Add Column
+                </button>
+              </div>
+              {newColumns.map((col, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                  <input
+                    type="text"
+                    required
+                    placeholder="column_name"
+                    value={col.name}
+                    onChange={(e) =>
+                      setNewColumns((cols) =>
+                        cols.map((c, i) => (i === idx ? { ...c, name: e.target.value } : c))
+                      )
+                    }
+                    className="col-span-5 px-2.5 py-1.5 rounded border border-border bg-bg text-xs font-mono"
+                  />
+                  <select
+                    value={col.type}
+                    onChange={(e) =>
+                      setNewColumns((cols) =>
+                        cols.map((c, i) =>
+                          i === idx ? { ...c, type: e.target.value as ColumnDef["type"] } : c
+                        )
+                      )
+                    }
+                    className="col-span-4 px-2 py-1.5 rounded border border-border bg-bg text-xs"
+                  >
+                    {COLUMN_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="col-span-2 flex items-center gap-1 text-[11px] text-textSecondary">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(col.unique)}
+                      onChange={(e) =>
+                        setNewColumns((cols) =>
+                          cols.map((c, i) => (i === idx ? { ...c, unique: e.target.checked } : c))
+                        )
+                      }
+                    />
+                    Uniq
+                  </label>
+                  {idx > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewColumns((cols) => cols.filter((_, i) => i !== idx))
+                      }
+                      className="col-span-1 text-danger text-xs"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowCreateTable(false)}
+                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+              >
+                Create Table
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Insert Record Modal */}
+      {showInsert && activeTable && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleInsertRecord}
+            className="w-full max-w-md rounded-xl border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <h3 className="text-base font-semibold">
+              Insert into <span className="font-mono">{activeTable.schema.name}</span>
+            </h3>
+            {activeTable.schema.columns.map((col) => (
+              <div key={col.name}>
+                <label className="block text-xs font-mono text-textSecondary mb-1">
+                  {col.name} ({col.type}){col.nullable ? "" : " *"}
+                </label>
+                <input
+                  type="text"
+                  value={insertValues[col.name] ?? ""}
+                  onChange={(e) =>
+                    setInsertValues((v) => ({ ...v, [col.name]: e.target.value }))
+                  }
+                  placeholder={
+                    col.name === activeTable.schema.primaryKey && col.type === "uuid"
+                      ? "Auto-generated UUID if blank"
+                      : col.type
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs font-mono"
+                />
+              </div>
+            ))}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowInsert(false)}
+                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+              >
+                Insert
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Record Modal */}
+      {editingRecord && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-xl border border-border bg-surface p-6 space-y-4">
+            <h3 className="text-base font-semibold">Inspect & Edit Record (JSON)</h3>
+            <textarea
+              rows={12}
+              value={editPatchJson}
+              onChange={(e) => setEditPatchJson(e.target.value)}
+              className="w-full p-3 rounded-lg border border-border bg-bg text-xs font-mono"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setEditingRecord(null)}
+                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveEdit}
+                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

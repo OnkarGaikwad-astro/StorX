@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Smart_Spend High Contrast Ocean Coast (Light) */
+  --bg: #f6f6e9;
+  --sidebar: rgba(141, 190, 222, 0.35);
+  --surface: rgba(141, 190, 222, 0.35);
+  --elevated: rgba(141, 190, 222, 0.55);
+  --border: rgba(141, 190, 222, 0.6);
+  --text-primary: #2a4b61;
+  --text-secondary: #5c7f9b;
+  --accent: #447a9c;
+  --accent-soft: rgba(68, 122, 156, 0.15);
+  --secondary: #7da2c8;
+  --secondary-soft: rgba(125, 162, 200, 0.15);
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.15);
+  --warning: #d97706;
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.1);
+}
+
+.dark {
+  /* Smart_Spend Ocean Coast (Dark) */
+  --bg: #101318;
+  --sidebar: #181c23;
+  --surface: #181c23;
+  --elevated: #222731;
+  --border: rgba(255, 255, 255, 0.08);
+  --text-primary: #e4e8ed;
+  --text-secondary: #818c98;
+  --accent: #829bb4;
+  --accent-soft: rgba(130, 155, 180, 0.12);
+  --secondary: #729e8b;
+  --secondary-soft: rgba(114, 158, 139, 0.12);
+  --success: #729e8b;
+  --success-soft: rgba(114, 158, 139, 0.12);
+  --warning: #d4a56a;
+  --danger: #ce787c;
+  --danger-soft: rgba(206, 120, 124, 0.12);
+}
+
+html,
+body {
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+html:not(.dark) body {
+  background-color: #f6f6e9;
+  background-image:
+    radial-gradient(circle at 15% 50%, rgba(141, 190, 222, 0.4), transparent 35%),
+    radial-gradient(circle at 85% 30%, rgba(125, 162, 200, 0.3), transparent 30%),
+    radial-gradient(circle at 50% 100%, rgba(68, 122, 156, 0.15), transparent 40%);
+  background-attachment: fixed;
+}
+
+html.dark body {
+  background-color: #101318;
+}
+
+/* Smart_Spend glassmorphic surface utility */
+.bg-surface,
+.bg-sidebar {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}

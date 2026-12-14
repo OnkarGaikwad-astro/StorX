@@ -1,0 +1,25 @@
+{
+  "name": "storx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StorX — Google Drive-Powered Backend-as-a-Service Platform",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"@storx/api\" --filter \"@storx/dashboard\" dev",
+    "dev:api": "pnpm --filter @storx/api dev",
+    "dev:dashboard": "pnpm --filter @storx/dashboard dev",
+    "build": "pnpm -r build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,535 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import {
+  Download,
+  Edit3,
+  Eye,
+  FolderOpen,
+  HardDrive,
+  Link2,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
+import { API_URL, apiFetch, getAuthToken, Project, StorageBucket, StorageFile } from "@/lib/api";
+
+export default function StorageExplorerPage() {
+  const params = useParams<{ projectId: string }>();
+  const router = useRouter();
+  const projectId = params.projectId;
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [buckets, setBuckets] = useState<StorageBucket[]>([]);
+  const [selectedBucket, setSelectedBucket] = useState<string | null>(null);
+  const [files, setFiles] = useState<StorageFile[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [newBucketName, setNewBucketName] = useState("");
+  const [newBucketPublic, setNewBucketPublic] = useState(false);
+  const [showCreateBucket, setShowCreateBucket] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const [renamingFile, setRenamingFile] = useState<StorageFile | null>(null);
+  const [renamePath, setRenamePath] = useState("");
+  const [preview, setPreview] = useState<{
+    file: StorageFile;
+    url?: string;
+    text?: string;
+  } | null>(null);
+
+  const [signedNotice, setSignedNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadBuckets = useCallback(async () => {
+    try {
+      const [proj, bkts] = await Promise.all([
+        apiFetch<Project>(`/api/v1/projects/${projectId}`),
+        apiFetch<StorageBucket[]>(`/api/v1/projects/${projectId}/storage/buckets`),
+      ]);
+      setProject(proj);
+      setBuckets(bkts);
+      if (bkts.length > 0 && !selectedBucket) {
+        setSelectedBucket(bkts[0]!.name);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load buckets");
+    }
+  }, [projectId, selectedBucket]);
+
+  const loadFiles = useCallback(async () => {
+    if (!selectedBucket) {
+      setFiles([]);
+      return;
+    }
+    try {
+      const list = await apiFetch<StorageFile[]>(
+        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files`
+      );
+      setFiles(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load files");
+    }
+  }, [projectId, selectedBucket]);
+
+  useEffect(() => {
+    if (!getAuthToken()) {
+      router.push("/login");
+      return;
+    }
+    loadBuckets();
+  }, [loadBuckets, router]);
+
+  useEffect(() => {
+    loadFiles();
+  }, [loadFiles]);
+
+  const handleCreateBucket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/projects/${projectId}/storage/buckets`, {
+        method: "POST",
+        body: JSON.stringify({ name: newBucketName.trim(), public: newBucketPublic }),
+      });
+      const created = newBucketName.trim();
+      setNewBucketName("");
+      setShowCreateBucket(false);
+      await loadBuckets();
+      setSelectedBucket(created);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create bucket");
+    }
+  };
+
+  const handleDeleteBucket = async (bucketName: string) => {
+    if (!confirm(`Delete bucket "${bucketName}" and all its files from Drive?`)) return;
+    setError(null);
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(bucketName)}`,
+        { method: "DELETE" }
+      );
+      setSelectedBucket(null);
+      await loadBuckets();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete bucket");
+    }
+  };
+
+  const uploadSingleFile = async (file: File) => {
+    if (!selectedBucket) return;
+    setError(null);
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const token = getAuthToken();
+      const res = await fetch(
+        `${API_URL}/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/upload`,
+        {
+          method: "POST",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: form,
+        }
+      );
+      if (!res.ok) {
+        const j = await res.json();
+        throw new Error(j.error?.message || "Upload failed");
+      }
+      await loadFiles();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) await uploadSingleFile(file);
+  };
+
+  const handleRenameFile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingFile || !selectedBucket) return;
+    setError(null);
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${renamingFile.id}`,
+        { method: "PATCH", body: JSON.stringify({ path: renamePath.trim() }) }
+      );
+      setRenamingFile(null);
+      await loadFiles();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rename failed");
+    }
+  };
+
+  const handlePreview = async (file: StorageFile) => {
+    if (!selectedBucket) return;
+    const token = getAuthToken();
+    const res = await fetch(
+      `${API_URL}/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${file.id}/download`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    );
+    const blob = await res.blob();
+    if (file.mimeType.startsWith("image/")) {
+      setPreview({ file, url: URL.createObjectURL(blob) });
+    } else if (file.mimeType.startsWith("text/") || file.mimeType === "application/json") {
+      setPreview({ file, text: await blob.text() });
+    } else {
+      setError(`Preview not supported for ${file.mimeType}. Use Download instead.`);
+    }
+  };
+
+  const handleSignUrl = async (fileId: string) => {
+    if (!selectedBucket) return;
+    try {
+      const res = await apiFetch<{ signedUrl: string; expiresAt: string }>(
+        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${fileId}/sign`,
+        { method: "POST", body: JSON.stringify({ expiresInSeconds: 300 }) }
+      );
+      await navigator.clipboard.writeText(res.signedUrl);
+      setSignedNotice(`Signed URL copied (expires ${new Date(res.expiresAt).toLocaleTimeString()})`);
+      setTimeout(() => setSignedNotice(null), 4000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create signed URL");
+    }
+  };
+
+  const handleDownload = async (file: StorageFile) => {
+    if (!selectedBucket) return;
+    const token = getAuthToken();
+    const res = await fetch(
+      `${API_URL}/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${file.id}/download`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    );
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDeleteFile = async (fileId: string) => {
+    if (!selectedBucket || !confirm("Delete this file from Drive?")) return;
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${fileId}`,
+        { method: "DELETE" }
+      );
+      await loadFiles();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    }
+  };
+
+  const filteredFiles = searchQuery.trim()
+    ? files.filter(
+        (f) =>
+          f.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          f.mimeType.toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : files;
+
+  return (
+    <AppShell projectId={projectId} projectName={project?.name} title="Storage Explorer">
+      {error && (
+        <div className="mb-4 p-3 rounded-lg border border-danger/40 bg-danger/10 text-xs text-danger">
+          {error}
+        </div>
+      )}
+      {signedNotice && (
+        <div className="mb-4 p-3 rounded-lg border border-success/40 bg-success/10 text-xs text-success">
+          {signedNotice}
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-textSecondary">
+              Buckets ({buckets.length})
+            </span>
+            <button
+              onClick={() => setShowCreateBucket((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-white text-xs font-medium"
+            >
+              <Plus className="w-3.5 h-3.5" /> New
+            </button>
+          </div>
+
+          {showCreateBucket && (
+            <form
+              onSubmit={handleCreateBucket}
+              className="p-3 rounded-xl border border-border bg-surface space-y-2.5"
+            >
+              <input
+                type="text"
+                required
+                pattern="^[a-z0-9][a-z0-9_-]{1,62}$"
+                placeholder="avatars"
+                value={newBucketName}
+                onChange={(e) => setNewBucketName(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-bg text-xs font-mono"
+              />
+              <label className="flex items-center gap-2 text-xs text-textSecondary">
+                <input
+                  type="checkbox"
+                  checked={newBucketPublic}
+                  onChange={(e) => setNewBucketPublic(e.target.checked)}
+                />
+                Public bucket
+              </label>
+              <button
+                type="submit"
+                className="w-full py-1.5 rounded-lg bg-accent text-white text-xs font-medium"
+              >
+                Create Bucket
+              </button>
+            </form>
+          )}
+
+          <div className="rounded-xl border border-border bg-surface divide-y divide-border overflow-hidden">
+            {buckets.length === 0 ? (
+              <div className="p-4 text-xs text-textSecondary">No buckets yet.</div>
+            ) : (
+              buckets.map((b) => (
+                <div
+                  key={b.name}
+                  onClick={() => setSelectedBucket(b.name)}
+                  className={`flex items-center justify-between px-3 py-2.5 text-xs cursor-pointer ${
+                    selectedBucket === b.name ? "bg-accent/15 text-accent font-medium" : "hover:bg-elevated"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate font-mono">{b.name}</span>
+                  </div>
+                  <StatusBadge status={b.public ? "success" : "neutral"} label={b.public ? "Public" : "Private"} />
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="lg:col-span-9 space-y-4">
+          {!selectedBucket ? (
+            <EmptyState
+              icon={HardDrive}
+              title="No bucket selected"
+              description="Create a storage bucket to upload and manage files in your Drive."
+              action={
+                <button
+                  onClick={() => setShowCreateBucket(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Create Bucket
+                </button>
+              }
+            />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-surface">
+                <div className="text-sm font-semibold font-mono">{selectedBucket}</div>
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-textSecondary absolute left-2.5 top-2" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter files..."
+                      className="pl-8 pr-3 py-1.5 rounded-lg border border-border bg-bg text-xs focus:outline-none focus:border-accent w-44"
+                    />
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer hover:opacity-90">
+                    <Upload className="w-3.5 h-3.5" /> {uploading ? "Uploading..." : "Upload File"}
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadSingleFile(f);
+                      }}
+                    />
+                  </label>
+                  <button
+                    onClick={() => handleDeleteBucket(selectedBucket)}
+                    className="p-1.5 rounded-lg border border-border text-textSecondary hover:text-danger"
+                    title="Delete bucket"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Drag and drop zone */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={handleDrop}
+                className={`p-4 rounded-xl border border-dashed text-center text-xs transition-colors ${
+                  dragActive
+                    ? "border-accent bg-accent/10 text-accent"
+                    : "border-border bg-surface/40 text-textSecondary"
+                }`}
+              >
+                Drag & drop a file here to upload directly to{" "}
+                <span className="font-mono text-textPrimary">{selectedBucket}</span>
+              </div>
+
+              <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border bg-elevated/60 text-textSecondary">
+                    <tr>
+                      <th className="px-4 py-2.5">Name / Path</th>
+                      <th className="px-4 py-2.5">MIME Type</th>
+                      <th className="px-4 py-2.5">Size</th>
+                      <th className="px-4 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredFiles.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-8 text-center text-textSecondary">
+                          No files found in this bucket.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredFiles.map((f) => (
+                        <tr key={f.id} className="hover:bg-elevated/40">
+                          <td className="px-4 py-2.5 font-mono">{f.path}</td>
+                          <td className="px-4 py-2.5 text-textSecondary">{f.mimeType}</td>
+                          <td className="px-4 py-2.5 font-mono tabular-nums">
+                            {(f.sizeBytes / 1024).toFixed(1)} KB
+                          </td>
+                          <td className="px-4 py-2.5 text-right space-x-2.5 whitespace-nowrap">
+                            {(f.mimeType.startsWith("image/") ||
+                              f.mimeType.startsWith("text/") ||
+                              f.mimeType === "application/json") && (
+                              <button
+                                onClick={() => handlePreview(f)}
+                                className="inline-flex items-center gap-1 text-textPrimary hover:underline"
+                              >
+                                <Eye className="w-3.5 h-3.5" /> Preview
+                              </button>
+                            )}
+                            <button
+                              onClick={() => {
+                                setRenamingFile(f);
+                                setRenamePath(f.path);
+                              }}
+                              className="inline-flex items-center gap-1 text-textSecondary hover:text-textPrimary"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" /> Rename
+                            </button>
+                            <button
+                              onClick={() => handleSignUrl(f.id)}
+                              className="inline-flex items-center gap-1 text-accent hover:underline"
+                            >
+                              <Link2 className="w-3.5 h-3.5" /> Sign
+                            </button>
+                            <button
+                              onClick={() => handleDownload(f)}
+                              className="inline-flex items-center gap-1 text-textPrimary hover:underline"
+                            >
+                              <Download className="w-3.5 h-3.5" /> Download
+                            </button>
+                            <button
+                              onClick={() => handleDeleteFile(f.id)}
+                              className="inline-flex items-center gap-1 text-danger hover:underline"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Rename Modal */}
+      {renamingFile && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRenameFile}
+            className="w-full max-w-sm rounded-xl border border-border bg-surface p-6 space-y-4"
+          >
+            <h3 className="text-base font-semibold">Rename File</h3>
+            <input
+              type="text"
+              required
+              value={renamePath}
+              onChange={(e) => setRenamePath(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs font-mono"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenamingFile(null)}
+                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Preview Modal */}
+      {preview && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl rounded-xl border border-border bg-surface p-5 space-y-4 max-h-[85vh] overflow-auto">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-mono font-semibold">{preview.file.path}</span>
+              <button
+                onClick={() => {
+                  if (preview.url) URL.revokeObjectURL(preview.url);
+                  setPreview(null);
+                }}
+                className="text-xs text-textSecondary hover:text-textPrimary"
+              >
+                Close
+              </button>
+            </div>
+            {preview.url && (
+              <img
+                src={preview.url}
+                alt={preview.file.name}
+                className="max-h-[65vh] mx-auto rounded-lg border border-border"
+              />
+            )}
+            {preview.text !== undefined && (
+              <pre className="p-4 rounded-lg border border-border bg-bg text-xs font-mono overflow-x-auto whitespace-pre-wrap">
+                {preview.text}
+              </pre>
+            )}
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}
