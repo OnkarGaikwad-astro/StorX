@@ -52,6 +52,12 @@ export async function recordActivity(
   }
 }
 
+import path from "node:path";
+
 export function createSandboxDrive(config: AppConfig): DriveAdapter {
-  return new FileSystemDriveAdapter(config.LOCAL_DRIVE_ROOT);
+  const root =
+    process.env.VERCEL && !path.isAbsolute(config.LOCAL_DRIVE_ROOT)
+      ? path.resolve("/tmp", config.LOCAL_DRIVE_ROOT)
+      : config.LOCAL_DRIVE_ROOT;
+  return new FileSystemDriveAdapter(root);
 }

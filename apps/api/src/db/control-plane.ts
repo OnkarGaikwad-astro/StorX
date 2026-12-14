@@ -104,7 +104,10 @@ export async function createControlPlaneDb(databaseUrl: string): Promise<Control
     if (rawPath === "memory" || rawPath === ":memory:") {
       db = new PGlite();
     } else {
-      const resolved = path.resolve(rawPath);
+      const baseDir = process.env.VERCEL ? "/tmp" : process.cwd();
+      const resolved = path.isAbsolute(rawPath)
+        ? rawPath
+        : path.resolve(baseDir, rawPath);
       fs.mkdirSync(path.dirname(resolved), { recursive: true });
       db = new PGlite(resolved);
     }

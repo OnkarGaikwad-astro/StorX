@@ -3,6 +3,16 @@ import { ok } from "@storx/shared";
 import { AppContext } from "../context.js";
 
 export function registerHealthRoutes(app: FastifyInstance, ctx: AppContext): void {
+  app.get("/", async () => {
+    return ok({
+      service: "storx-api",
+      status: "running",
+      health: "/health",
+      readiness: "/health/ready",
+      openapi: "/api/v1/openapi.json",
+    });
+  });
+
   app.get("/health", async () => {
     return ok({
       status: "healthy",
