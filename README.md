@@ -6,7 +6,8 @@
 
 <p align="center">
   <strong>Your Drive. Your Data. Your Backend.</strong><br/>
-  A Google Drive-powered Backend-as-a-Service (BaaS) platform with a page-based document database engine, WAL recovery, object storage, REST API, TypeScript SDK, and developer console.
+  A Google Drive-powered Backend-as-a-Service (BaaS) platform with a page-based document database engine, WAL recovery, object storage, REST API, TypeScript SDK, and developer console.<br/>
+  Live Console: <a href="https://storx-gamma.vercel.app">https://storx-gamma.vercel.app</a>
 </p>
 
 ---
@@ -160,7 +161,7 @@ Deploy `apps/api` to a Node.js host (Railway, Render, Fly.io, or Docker via `doc
 - `NODE_ENV=production`
 - `DATABASE_URL=postgres://...`
 - `REDIS_URL=redis://...`
-- `DASHBOARD_URL=https://your-vercel-app.vercel.app`
+- `DASHBOARD_URL=https://storx-gamma.vercel.app`
 - `API_BASE_URL=https://your-storx-api-domain.com`
 - `GOOGLE_CLIENT_ID=...`
 - `GOOGLE_CLIENT_SECRET=...`
