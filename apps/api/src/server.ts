@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import Fastify, { FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
@@ -124,4 +125,34 @@ export async function buildServer(configOverrides?: Partial<AppConfig>): Promise
       await db.close();
     },
   };
+}
+
+let cachedVercelServer: Promise<BuiltServer> | null = null;
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  try {
+    if (!cachedVercelServer) {
+      cachedVercelServer = buildServer()
+        .then(async (srv) => {
+          await srv.app.ready();
+          return srv;
+        })
+        .catch((err) => {
+          cachedVercelServer = null;
+          throw err;
+        });
+    }
+    const srv = await cachedVercelServer;
+    srv.app.server.emit("request", req, res);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to initialize StorX API";
+    res.statusCode = 500;
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        data: null,
+        error: { code: "STARTUP_ERROR", message },
+      })
+    );
+  }
 }

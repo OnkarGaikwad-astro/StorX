@@ -40,6 +40,13 @@ export async function apiFetch<T>(
 
   const res = await fetch(`${API_URL}${path}`, { ...init, headers });
   const json = (await res.json()) as ApiEnvelope<T>;
+  if (res.status === 401 && typeof window !== "undefined") {
+    const p = window.location.pathname;
+    if (p !== "/login" && p !== "/register") {
+      setAuthToken(null);
+      window.location.href = "/login";
+    }
+  }
   if (!res.ok || json.error) {
     throw new Error(json.error?.message || `Request failed (${res.status})`);
   }
