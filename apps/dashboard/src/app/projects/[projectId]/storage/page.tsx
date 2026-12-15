@@ -14,7 +14,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
+import { AppShell, EmptyState, StatusBadge, StorXLoader, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, Project, StorageBucket, StorageFile } from "@/lib/api";
 
 export default function StorageExplorerPage() {
@@ -32,7 +32,16 @@ export default function StorageExplorerPage() {
     const cached = getCached<StorageBucket[]>(`/api/v1/projects/${projectId}/storage/buckets`);
     return cached?.[0]?.name ?? null;
   });
-  const [files, setFiles] = useState<StorageFile[]>([]);
+  const [files, setFiles] = useState<StorageFile[]>(() => {
+    const cachedBkts = getCached<StorageBucket[]>(`/api/v1/projects/${projectId}/storage/buckets`);
+    const bName = cachedBkts?.[0]?.name;
+    return bName
+      ? getCached<StorageFile[]>(
+          `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(bName)}/files`
+        ) ?? []
+      : [];
+  });
+  const [loadingFiles, setLoadingFiles] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [newBucketName, setNewBucketName] = useState("");
   const [newBucketPublic, setNewBucketPublic] = useState(false);
@@ -72,13 +81,17 @@ export default function StorageExplorerPage() {
       setFiles([]);
       return;
     }
+    const path = `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files`;
+    const cached = getCached<StorageFile[]>(path);
+    if (cached) setFiles(cached);
+    setLoadingFiles(true);
     try {
-      const list = await apiFetch<StorageFile[]>(
-        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files`
-      );
+      const list = await apiFetch<StorageFile[]>(path);
       setFiles(list);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load files");
+    } finally {
+      setLoadingFiles(false);
     }
   }, [projectId, selectedBucket]);
 
@@ -375,6 +388,7 @@ export default function StorageExplorerPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-surface">
                 <div className="flex items-center gap-2.5">
                   <span className="text-sm font-semibold font-mono">{selectedBucket}</span>
+                  <SyncPill active={loadingFiles && files.length > 0} label="Syncing" />
                   {activeBucket && (
                     <button
                       onClick={handleToggleBucketPublic}
@@ -436,6 +450,9 @@ export default function StorageExplorerPage() {
               </div>
 
               <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+                {loadingFiles && files.length === 0 ? (
+                  <StorXLoader label={`Loading files from ${selectedBucket}...`} />
+                ) : (
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border bg-elevated/60 text-textSecondary">
                     <tr>
@@ -515,6 +532,7 @@ export default function StorageExplorerPage() {
                     )}
                   </tbody>
                 </table>
+                )}
               </div>
             </>
           )}

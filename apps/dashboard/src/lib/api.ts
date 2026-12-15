@@ -27,7 +27,7 @@ export interface ApiEnvelope<T> {
 
 const memCache = new Map<string, { data: unknown; ts: number }>();
 
-export function getCached<T>(path: string, maxAgeMs = 120_000): T | null {
+export function getCached<T>(path: string, maxAgeMs = 30 * 60 * 1000): T | null {
   const mem = memCache.get(path);
   if (mem && Date.now() - mem.ts < maxAgeMs) {
     return mem.data as T;

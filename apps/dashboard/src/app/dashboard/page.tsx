@@ -14,13 +14,17 @@ import {
   Plus,
 } from "lucide-react";
 import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
-import { apiFetch, getAuthToken, GoogleStatus, Project } from "@/lib/api";
+import { apiFetch, getAuthToken, getCached, GoogleStatus, Project } from "@/lib/api";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState<Project[]>(
+    () => getCached<Project[]>("/api/v1/projects") ?? []
+  );
+  const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(() =>
+    getCached<GoogleStatus>("/api/v1/integrations/google/status")
+  );
+  const [loading, setLoading] = useState(() => !getCached("/api/v1/projects"));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

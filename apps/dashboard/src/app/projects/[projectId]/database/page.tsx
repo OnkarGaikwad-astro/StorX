@@ -18,7 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AppShell, DriveSyncBar, EmptyState, LoadingSkeleton, StatusBadge } from "@/components/Shell";
+import { AppShell, DriveSyncBar, EmptyState, LoadingSkeleton, StatusBadge, StorXLoader, SyncPill } from "@/components/Shell";
 import { apiFetch, ColumnDef, getAuthToken, getCached, Project, TableInfo } from "@/lib/api";
 
 const COLUMN_TYPES: ColumnDef["type"][] = [
@@ -137,14 +137,8 @@ export default function DatabaseExplorerPage() {
     }
   }, [projectId, selectedTable]);
 
-  const loadRecords = useCallback(async () => {
-    if (!selectedTable) {
-      setRecords([]);
-      setTotal(0);
-      return;
-    }
-    setLoadingRecords(true);
-    try {
+  const buildRecordsPath = useCallback(
+    (tbl: string) => {
       const qs = new URLSearchParams({
         limit: String(pageSize),
         offset: String(page * pageSize),
@@ -163,10 +157,26 @@ export default function DatabaseExplorerPage() {
           );
         }
       }
+      return `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(tbl)}/records?${qs.toString()}`;
+    },
+    [projectId, page, orderBy, orderDir, filterCol, filterOp, filterVal]
+  );
 
-      const res = await apiFetch<{ records: Record<string, unknown>[]; total: number }>(
-        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(selectedTable)}/records?${qs.toString()}`
-      );
+  const loadRecords = useCallback(async () => {
+    if (!selectedTable) {
+      setRecords([]);
+      setTotal(0);
+      return;
+    }
+    const path = buildRecordsPath(selectedTable);
+    const cached = getCached<{ records: Record<string, unknown>[]; total: number }>(path);
+    if (cached) {
+      setRecords(cached.records);
+      setTotal(cached.total);
+    }
+    setLoadingRecords(true);
+    try {
+      const res = await apiFetch<{ records: Record<string, unknown>[]; total: number }>(path);
       setRecords(res.records);
       setTotal(res.total);
     } catch (err) {
@@ -174,7 +184,7 @@ export default function DatabaseExplorerPage() {
     } finally {
       setLoadingRecords(false);
     }
-  }, [projectId, selectedTable, page, orderBy, orderDir, filterCol, filterOp, filterVal]);
+  }, [selectedTable, buildRecordsPath]);
 
   useEffect(() => {
     if (!getAuthToken()) {
@@ -580,6 +590,7 @@ export default function DatabaseExplorerPage() {
                   <span className="text-xs text-textSecondary tabular-nums">
                     {total} rows • v{activeTable.manifest.currentVersion}
                   </span>
+                  <SyncPill active={loadingRecords && records.length > 0} label="Syncing" />
                   <div className="flex items-center rounded-full border border-border bg-elevated/60 p-0.5 text-xs">
                     <button
                       onClick={() => setActiveTab("data")}
@@ -729,7 +740,7 @@ export default function DatabaseExplorerPage() {
                 <>
                   <div className="rounded-[14px] border border-border bg-surface overflow-x-auto">
                     {loadingRecords && records.length === 0 ? (
-                      <LoadingSkeleton rows={5} />
+                      <StorXLoader label={`Loading ${activeTable.schema.name} from Google Drive...`} />
                     ) : (
                       <table className="w-full text-left text-xs">
                         <thead className="border-b border-border bg-elevated/60 text-textSecondary font-mono">

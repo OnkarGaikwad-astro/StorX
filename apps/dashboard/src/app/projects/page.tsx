@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FolderGit2, Plus, Trash2 } from "lucide-react";
 import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
-import { apiFetch, getAuthToken, Project } from "@/lib/api";
+import { apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 export default function ProjectsPage() {
   const router = useRouter();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState<Project[]>(
+    () => getCached<Project[]>("/api/v1/projects") ?? []
+  );
+  const [loading, setLoading] = useState(() => !getCached("/api/v1/projects"));
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
   const [environment, setEnvironment] = useState<"development" | "staging" | "production">(

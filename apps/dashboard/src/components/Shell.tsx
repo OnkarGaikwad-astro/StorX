@@ -35,6 +35,42 @@ import {
 } from "@/lib/api";
 import { useTheme } from "./ThemeProvider";
 
+export function StorXLoader({ label = "Loading from Google Drive..." }: { label?: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-12 px-4 gap-3 animate-fade-up">
+      <div className="relative w-12 h-12 flex items-center justify-center">
+        <svg className="w-12 h-12 animate-spin" viewBox="0 0 48 48" fill="none">
+          <circle
+            cx="24"
+            cy="24"
+            r="20"
+            stroke="var(--border)"
+            strokeWidth="3.5"
+          />
+          <path
+            d="M24 4a20 20 0 0 1 20 20"
+            stroke="var(--accent)"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+          />
+        </svg>
+        <div className="absolute w-3.5 h-3.5 rounded-full bg-accent animate-pulse" />
+      </div>
+      <span className="text-xs font-medium text-textSecondary">{label}</span>
+    </div>
+  );
+}
+
+export function SyncPill({ active, label = "Syncing..." }: { active: boolean; label?: string }) {
+  if (!active) return null;
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-accent text-[11px] font-semibold animate-fade-up">
+      <Loader2 className="w-3 h-3 animate-spin" />
+      {label}
+    </span>
+  );
+}
+
 export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div className="space-y-3 p-4 animate-fade-up">
