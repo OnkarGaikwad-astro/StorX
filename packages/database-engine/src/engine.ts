@@ -536,6 +536,7 @@ export class DatabaseEngine {
 
         // Append into last page if capacity permits, else allocate new page(s)
         const updatedPages = [...manifest.pages];
+        const supersededPageFileIds: string[] = [];
         let remaining = [...newRecords];
 
         if (updatedPages.length > 0) {
@@ -563,6 +564,7 @@ export class DatabaseEngine {
               "application/json"
             );
             ctx.registerCreatedFile(uploaded.id);
+            supersededPageFileIds.push(lastEntry.driveFileId);
             for (const rec of batch) {
               pkIdx.entries[String(rec[schema.primaryKey])] = lastPage.pageId;
             }
@@ -627,6 +629,10 @@ export class DatabaseEngine {
           "application/json"
         );
 
+        await Promise.all(
+          supersededPageFileIds.map((oldId) => drive.deleteFile(oldId).catch(() => {}))
+        );
+
         return {
           result: newRecords,
           previousVersion: prevVersion,
@@ -671,6 +677,7 @@ export class DatabaseEngine {
 
         const updatedRecords: StoredRecord[] = [];
         const nextPages: ManifestPageEntry[] = [];
+        const supersededPageFileIds: string[] = [];
 
         for (const pageEntry of manifest.pages) {
           const page = await this.loadPage(drive, projectId, pageEntry);
@@ -725,6 +732,7 @@ export class DatabaseEngine {
             "application/json"
           );
           ctx.registerCreatedFile(uploaded.id);
+          supersededPageFileIds.push(pageEntry.driveFileId);
           nextPages.push({
             pageId: page.pageId,
             driveFileId: uploaded.id,
@@ -756,6 +764,10 @@ export class DatabaseEngine {
           entry.manifestFileId,
           JSON.stringify(manifest, null, 2),
           "application/json"
+        );
+
+        await Promise.all(
+          supersededPageFileIds.map((oldId) => drive.deleteFile(oldId).catch(() => {}))
         );
 
         return {
@@ -806,6 +818,7 @@ export class DatabaseEngine {
 
         const deletedRecords: StoredRecord[] = [];
         const nextPages: ManifestPageEntry[] = [];
+        const supersededPageFileIds: string[] = [];
 
         for (const pageEntry of manifest.pages) {
           const page = await this.loadPage(drive, projectId, pageEntry);
@@ -835,7 +848,8 @@ export class DatabaseEngine {
           }
 
           if (kept.length === 0) {
-            // Page is now empty; omit from manifest
+            // Page is now empty; omit from manifest and delete old page file after commit
+            supersededPageFileIds.push(pageEntry.driveFileId);
             continue;
           }
 
@@ -855,6 +869,8 @@ export class DatabaseEngine {
             "application/json"
           );
           ctx.registerCreatedFile(uploaded.id);
+          supersededPageFileIds.push(pageEntry.driveFileId);
+          supersededPageFileIds.push(pageEntry.driveFileId);
           nextPages.push({
             pageId: page.pageId,
             driveFileId: uploaded.id,
@@ -888,6 +904,10 @@ export class DatabaseEngine {
           entry.manifestFileId,
           JSON.stringify(manifest, null, 2),
           "application/json"
+        );
+
+        await Promise.all(
+          supersededPageFileIds.map((oldId) => drive.deleteFile(oldId).catch(() => {}))
         );
 
         return {

@@ -105,6 +105,19 @@ describe("DatabaseEngine, QueryEngine & WAL Recovery", () => {
     });
     expect(filtered.total).toBe(2);
     expect(filtered.records[0]?.name).toBe("Jordan");
+
+    // Update & delete should clean up superseded page files so only active pages remain in Drive
+    await queryEngine.update(drive, "proj1", folders, "users", { age: 26 }, [
+      { column: "email", op: "eq", value: "sam@example.com" },
+    ]);
+    await queryEngine.delete(drive, "proj1", folders, "users", [
+      { column: "email", op: "eq", value: "jordan@example.com" },
+    ]);
+
+    const catalogBuf = await drive.downloadFile(folders.catalogFileId);
+    const catalog = JSON.parse(catalogBuf.toString("utf8"));
+    const pageFilesInDrive = await drive.listFiles(catalog.tables.users.pagesFolderId);
+    expect(pageFilesInDrive.length).toBe(1);
   });
 
   it("enforces unique constraints and idempotency keys", async () => {
