@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
-import { PGlite } from "@electric-sql/pglite";
 
 export interface ControlPlaneDb {
   query<T = Record<string, unknown>>(
@@ -99,8 +98,9 @@ CREATE INDEX IF NOT EXISTS idx_activity_project ON activity_logs(project_id, cre
 
 export async function createControlPlaneDb(databaseUrl: string): Promise<ControlPlaneDb> {
   if (databaseUrl.startsWith("pglite://")) {
+    const { PGlite } = await import("@electric-sql/pglite");
     const rawPath = databaseUrl.slice("pglite://".length);
-    let db: PGlite;
+    let db: InstanceType<typeof PGlite>;
     if (rawPath === "memory" || rawPath === ":memory:") {
       db = new PGlite();
     } else {
@@ -130,7 +130,14 @@ export async function createControlPlaneDb(databaseUrl: string): Promise<Control
     };
   }
 
-  const pool = new Pool({ connectionString: databaseUrl });
+  const useSsl =
+    databaseUrl.includes("supabase.") ||
+    databaseUrl.includes("sslmode=require") ||
+    databaseUrl.includes("neon.tech");
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  });
   await pool.query(MIGRATIONS_SQL);
   return {
     async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {

@@ -3,6 +3,14 @@ import { buildServer, BuiltServer } from "../dist/server.js";
 
 let cachedServerPromise: Promise<BuiltServer> | null = null;
 
+function setCorsHeaders(req: IncomingMessage, res: ServerResponse) {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin : "*";
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,x-api-key");
+}
+
 async function getServer(): Promise<BuiltServer> {
   if (!cachedServerPromise) {
     cachedServerPromise = buildServer()
@@ -19,6 +27,13 @@ async function getServer(): Promise<BuiltServer> {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  setCorsHeaders(req, res);
+  if (req.method === "OPTIONS") {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
   try {
     const srv = await getServer();
     srv.app.server.emit("request", req, res);
