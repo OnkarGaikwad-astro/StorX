@@ -175,6 +175,16 @@ export function AppShell({
         sessionStorage.setItem("storx_profile_cache", JSON.stringify(res.developer));
       })
       .catch(() => {});
+
+    const onProfileUpdated = (e: Event) => {
+      const updated = (e as CustomEvent<DeveloperProfile>).detail;
+      if (updated) {
+        setProfile(updated);
+        sessionStorage.setItem("storx_profile_cache", JSON.stringify(updated));
+      }
+    };
+    window.addEventListener("storx-profile-updated", onProfileUpdated);
+    return () => window.removeEventListener("storx-profile-updated", onProfileUpdated);
   }, [projectId]);
 
   const globalNav = [

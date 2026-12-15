@@ -58,6 +58,7 @@ export interface DeveloperProfile {
   email: string;
   name: string;
   avatarUrl?: string | null;
+  googleAvatarUrl?: string | null;
   googleEmail?: string | null;
 }
 
