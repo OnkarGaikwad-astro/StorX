@@ -25,6 +25,62 @@ export interface ApiEnvelope<T> {
   error: { code: string; message: string; details?: unknown } | null;
 }
 
+const memCache = new Map<string, { data: unknown; ts: number }>();
+
+export function getCached<T>(path: string, maxAgeMs = 120_000): T | null {
+  const mem = memCache.get(path);
+  if (mem && Date.now() - mem.ts < maxAgeMs) {
+    return mem.data as T;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const raw = sessionStorage.getItem(`storx_cache:${path}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data: T; ts: number };
+        if (Date.now() - parsed.ts < maxAgeMs) {
+          memCache.set(path, parsed);
+          return parsed.data;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return null;
+}
+
+export function setCached<T>(path: string, data: T): void {
+  const entry = { data, ts: Date.now() };
+  memCache.set(path, entry);
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(`storx_cache:${path}`, JSON.stringify(entry));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+}
+
+export function invalidateApiCache(prefix?: string): void {
+  for (const k of memCache.keys()) {
+    if (!prefix || k.startsWith(prefix)) memCache.delete(k);
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k?.startsWith("storx_cache:") && (!prefix || k.slice("storx_cache:".length).startsWith(prefix))) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => sessionStorage.removeItem(k));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {}
@@ -38,17 +94,26 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
+  const method = (init.method ?? "GET").toUpperCase();
   const res = await fetch(`${API_URL}${path}`, { ...init, headers });
   const json = (await res.json()) as ApiEnvelope<T>;
   if (res.status === 401 && typeof window !== "undefined") {
     const p = window.location.pathname;
     if (p !== "/login" && p !== "/register") {
       setAuthToken(null);
+      invalidateApiCache();
       window.location.href = "/login";
     }
   }
   if (!res.ok || json.error) {
     throw new Error(json.error?.message || `Request failed (${res.status})`);
+  }
+  if (method === "GET") {
+    setCached(path, json.data as T);
+  } else {
+    // Invalidate cached GETs for the same project/resource on any mutation
+    const projectMatch = path.match(/^(\/api\/v1\/projects\/[^/]+)/);
+    invalidateApiCache(projectMatch ? projectMatch[1] : undefined);
   }
   return json.data as T;
 }

@@ -15,16 +15,23 @@ import {
   Upload,
 } from "lucide-react";
 import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
-import { API_URL, apiFetch, getAuthToken, Project, StorageBucket, StorageFile } from "@/lib/api";
+import { API_URL, apiFetch, getAuthToken, getCached, Project, StorageBucket, StorageFile } from "@/lib/api";
 
 export default function StorageExplorerPage() {
   const params = useParams<{ projectId: string }>();
   const router = useRouter();
   const projectId = params.projectId;
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [buckets, setBuckets] = useState<StorageBucket[]>([]);
-  const [selectedBucket, setSelectedBucket] = useState<string | null>(null);
+  const [project, setProject] = useState<Project | null>(() =>
+    getCached<Project>(`/api/v1/projects/${projectId}`)
+  );
+  const [buckets, setBuckets] = useState<StorageBucket[]>(
+    () => getCached<StorageBucket[]>(`/api/v1/projects/${projectId}/storage/buckets`) ?? []
+  );
+  const [selectedBucket, setSelectedBucket] = useState<string | null>(() => {
+    const cached = getCached<StorageBucket[]>(`/api/v1/projects/${projectId}/storage/buckets`);
+    return cached?.[0]?.name ?? null;
+  });
   const [files, setFiles] = useState<StorageFile[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [newBucketName, setNewBucketName] = useState("");

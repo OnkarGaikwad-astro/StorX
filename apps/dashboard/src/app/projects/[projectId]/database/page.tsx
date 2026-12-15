@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell, DriveSyncBar, EmptyState, LoadingSkeleton, StatusBadge } from "@/components/Shell";
-import { apiFetch, ColumnDef, getAuthToken, Project, TableInfo } from "@/lib/api";
+import { apiFetch, ColumnDef, getAuthToken, getCached, Project, TableInfo } from "@/lib/api";
 
 const COLUMN_TYPES: ColumnDef["type"][] = [
   "uuid",
@@ -49,9 +49,16 @@ export default function DatabaseExplorerPage() {
   const router = useRouter();
   const projectId = params.projectId;
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [tables, setTables] = useState<TableInfo[]>([]);
-  const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [project, setProject] = useState<Project | null>(() =>
+    getCached<Project>(`/api/v1/projects/${projectId}`)
+  );
+  const [tables, setTables] = useState<TableInfo[]>(() => {
+    return getCached<TableInfo[]>(`/api/v1/projects/${projectId}/database/tables`) ?? [];
+  });
+  const [selectedTable, setSelectedTable] = useState<string | null>(() => {
+    const cached = getCached<TableInfo[]>(`/api/v1/projects/${projectId}/database/tables`);
+    return cached?.[0]?.schema.name ?? null;
+  });
   const [activeTab, setActiveTab] = useState<"data" | "schema">("data");
   const [records, setRecords] = useState<Record<string, unknown>[]>([]);
   const [total, setTotal] = useState(0);
@@ -64,7 +71,7 @@ export default function DatabaseExplorerPage() {
   const [filterVal, setFilterVal] = useState<string>("");
   const [showFilterBar, setShowFilterBar] = useState(false);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCached(`/api/v1/projects/${projectId}/database/tables`));
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [syncLabel, setSyncLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -143,9 +143,18 @@ export async function createControlPlaneDb(databaseUrl: string): Promise<Control
     databaseUrl.includes("neon.tech");
   const pool = new Pool({
     connectionString: databaseUrl,
+    max: process.env.VERCEL ? 1 : 5,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
     ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   });
-  await pool.query(MIGRATIONS_SQL);
+  const check = await pool.query<{ tbl: string | null }>(
+    `SELECT to_regclass('public.developers') AS tbl`
+  );
+  if (!check.rows[0]?.tbl) {
+    await pool.query(MIGRATIONS_SQL);
+  }
   return {
     async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
       const res = await pool.query(sql, params);

@@ -4,15 +4,19 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, Check, Copy, KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { AppShell, StatusBadge } from "@/components/Shell";
-import { ApiKeyInfo, apiFetch, getAuthToken, Project } from "@/lib/api";
+import { ApiKeyInfo, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 export default function ApiKeysPage() {
   const params = useParams<{ projectId: string }>();
   const router = useRouter();
   const projectId = params.projectId;
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [keys, setKeys] = useState<ApiKeyInfo[]>([]);
+  const [project, setProject] = useState<Project | null>(() =>
+    getCached<Project>(`/api/v1/projects/${projectId}`)
+  );
+  const [keys, setKeys] = useState<ApiKeyInfo[]>(
+    () => getCached<ApiKeyInfo[]>(`/api/v1/projects/${projectId}/keys`) ?? []
+  );
   const [name, setName] = useState("");
   const [type, setType] = useState<"public" | "secret">("public");
   const [revealedKey, setRevealedKey] = useState<string | null>(null);

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Activity, Database, Edit3, HardDrive, KeyRound, Layers } from "lucide-react";
 import { AppShell, CodeBlock, StatusBadge } from "@/components/Shell";
-import { API_URL, apiFetch, getAuthToken, Project } from "@/lib/api";
+import { API_URL, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 interface UsageStats {
   tableCount: number;
@@ -28,9 +28,15 @@ export default function ProjectOverviewPage() {
   const params = useParams<{ projectId: string }>();
   const router = useRouter();
   const projectId = params.projectId;
-  const [project, setProject] = useState<Project | null>(null);
-  const [usage, setUsage] = useState<UsageStats | null>(null);
-  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [project, setProject] = useState<Project | null>(() =>
+    getCached<Project>(`/api/v1/projects/${projectId}`)
+  );
+  const [usage, setUsage] = useState<UsageStats | null>(() =>
+    getCached<UsageStats>(`/api/v1/projects/${projectId}/usage`)
+  );
+  const [activity, setActivity] = useState<ActivityEntry[]>(
+    () => getCached<ActivityEntry[]>(`/api/v1/projects/${projectId}/activity?limit=5`) ?? []
+  );
   const [snippetTab, setSnippetTab] = useState<"sdk" | "curl">("sdk");
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState("");

@@ -24,7 +24,15 @@ import {
   User,
   X,
 } from "lucide-react";
-import { apiFetch, DeveloperProfile, getAuthToken, Project, setAuthToken } from "@/lib/api";
+import {
+  apiFetch,
+  DeveloperProfile,
+  getAuthToken,
+  getCached,
+  invalidateApiCache,
+  Project,
+  setAuthToken,
+} from "@/lib/api";
 import { useTheme } from "./ThemeProvider";
 
 export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
@@ -148,14 +156,19 @@ export function AppShell({
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[]>(() => getCached<Project[]>("/api/v1/projects") ?? []);
   const [profile, setProfile] = useState<DeveloperProfile | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  useEffect(() => {
     if (!getAuthToken()) return;
-    // Hydrate cached profile immediately to prevent layout flicker
+    // Hydrate cached profile & projects immediately to prevent layout flicker
     const cachedProf = sessionStorage.getItem("storx_profile_cache");
     if (cachedProf) {
       try {
@@ -165,16 +178,24 @@ export function AppShell({
       }
     }
 
-    apiFetch<Project[]>("/api/v1/projects")
-      .then(setProjects)
-      .catch(() => {});
+    const cachedProjects = getCached<Project[]>("/api/v1/projects", 60_000);
+    if (cachedProjects) {
+      setProjects(cachedProjects);
+    } else {
+      apiFetch<Project[]>("/api/v1/projects")
+        .then(setProjects)
+        .catch(() => {});
+    }
 
-    apiFetch<{ developer: DeveloperProfile }>("/api/v1/auth/me")
-      .then((res) => {
-        setProfile(res.developer);
-        sessionStorage.setItem("storx_profile_cache", JSON.stringify(res.developer));
-      })
-      .catch(() => {});
+    const cachedAuthMe = getCached<{ developer: DeveloperProfile }>("/api/v1/auth/me", 60_000);
+    if (!cachedAuthMe) {
+      apiFetch<{ developer: DeveloperProfile }>("/api/v1/auth/me")
+        .then((res) => {
+          setProfile(res.developer);
+          sessionStorage.setItem("storx_profile_cache", JSON.stringify(res.developer));
+        })
+        .catch(() => {});
+    }
 
     const onProfileUpdated = (e: Event) => {
       const updated = (e as CustomEvent<DeveloperProfile>).detail;
@@ -212,6 +233,7 @@ export function AppShell({
       // Ignore error on logout
     }
     sessionStorage.removeItem("storx_profile_cache");
+    invalidateApiCache();
     setAuthToken(null);
     router.push("/login");
   };
@@ -230,6 +252,11 @@ export function AppShell({
     <div className="min-h-screen flex flex-col text-textPrimary selection:bg-[var(--accent-soft)] selection:text-accent">
       {/* Smart_Spend Style Top Glassmorphic Sticky Navigation */}
       <nav className="border-b border-border bg-surface sticky top-0 z-40 backdrop-blur-md">
+        {pendingHref && (
+          <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-border overflow-hidden z-50">
+            <div className="h-full bg-accent progress-bar-indeterminate" />
+          </div>
+        )}
         <div className="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <button
@@ -249,11 +276,15 @@ export function AppShell({
           {/* Center Pill Links */}
           <div className="hidden md:flex items-center space-x-1">
             {navItems.map((item) => {
-              const active = pathname === item.href;
+              const active = (pendingHref ?? pathname) === item.href;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={true}
+                  onClick={() => {
+                    if (pathname !== item.href) setPendingHref(item.href);
+                  }}
                   className={`px-4 py-2 text-[13px] font-medium rounded-full transition-all ${
                     active
                       ? "bg-elevated text-textPrimary shadow-sm"

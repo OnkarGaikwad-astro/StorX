@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { AppShell, StatusBadge } from "@/components/Shell";
-import { apiFetch, getAuthToken, Project } from "@/lib/api";
+import { apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 interface ActivityEntry {
   id: string;
@@ -21,8 +21,12 @@ export default function ProjectLogsPage() {
   const router = useRouter();
   const projectId = params.projectId;
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [logs, setLogs] = useState<ActivityEntry[]>([]);
+  const [project, setProject] = useState<Project | null>(() =>
+    getCached<Project>(`/api/v1/projects/${projectId}`)
+  );
+  const [logs, setLogs] = useState<ActivityEntry[]>(
+    () => getCached<ActivityEntry[]>(`/api/v1/projects/${projectId}/activity`) ?? []
+  );
   const [filterOp, setFilterOp] = useState("");
   const [error, setError] = useState<string | null>(null);
 
