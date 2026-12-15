@@ -147,15 +147,15 @@ export class DatabaseEngine {
     folders: DriveProjectFolderIds
   ): Promise<TableDetails[]> {
     const catalog = await this.getCatalog(drive, projectId, folders);
-    const results: TableDetails[] = [];
-    for (const tableName of Object.keys(catalog.tables)) {
-      const [schema, manifest] = await Promise.all([
-        this.getSchema(drive, projectId, folders, tableName),
-        this.getManifest(drive, projectId, folders, tableName),
-      ]);
-      results.push({ schema, manifest });
-    }
-    return results;
+    return Promise.all(
+      Object.keys(catalog.tables).map(async (tableName) => {
+        const [schema, manifest] = await Promise.all([
+          this.getSchema(drive, projectId, folders, tableName),
+          this.getManifest(drive, projectId, folders, tableName),
+        ]);
+        return { schema, manifest };
+      })
+    );
   }
 
   async getTable(
@@ -478,9 +478,11 @@ export class DatabaseEngine {
       "INSERT",
       idempotencyKey,
       async (ctx) => {
-        const entry = await this.getTableEntry(drive, projectId, folders, tableName);
-        const schema = await this.getSchema(drive, projectId, folders, tableName);
-        const manifest = await this.getManifest(drive, projectId, folders, tableName);
+        const [entry, schema, manifest] = await Promise.all([
+          this.getTableEntry(drive, projectId, folders, tableName),
+          this.getSchema(drive, projectId, folders, tableName),
+          this.getManifest(drive, projectId, folders, tableName),
+        ]);
         const prevVersion = manifest.currentVersion;
 
         const pkIdxFileId = manifest.indexes.pk!;
@@ -659,9 +661,11 @@ export class DatabaseEngine {
       "UPDATE",
       idempotencyKey,
       async (ctx) => {
-        const entry = await this.getTableEntry(drive, projectId, folders, tableName);
-        const schema = await this.getSchema(drive, projectId, folders, tableName);
-        const manifest = await this.getManifest(drive, projectId, folders, tableName);
+        const [entry, schema, manifest] = await Promise.all([
+          this.getTableEntry(drive, projectId, folders, tableName),
+          this.getSchema(drive, projectId, folders, tableName),
+          this.getManifest(drive, projectId, folders, tableName),
+        ]);
         const prevVersion = manifest.currentVersion;
 
         const uniqueIndexes = new Map<string, { fileId: string; idx: UniqueIndex }>();
@@ -795,9 +799,11 @@ export class DatabaseEngine {
       "DELETE",
       idempotencyKey,
       async (ctx) => {
-        const entry = await this.getTableEntry(drive, projectId, folders, tableName);
-        const schema = await this.getSchema(drive, projectId, folders, tableName);
-        const manifest = await this.getManifest(drive, projectId, folders, tableName);
+        const [entry, schema, manifest] = await Promise.all([
+          this.getTableEntry(drive, projectId, folders, tableName),
+          this.getSchema(drive, projectId, folders, tableName),
+          this.getManifest(drive, projectId, folders, tableName),
+        ]);
         const prevVersion = manifest.currentVersion;
 
         const pkIdxFileId = manifest.indexes.pk!;

@@ -30,6 +30,8 @@ export interface ProjectAccessContext {
   apiKeyType?: ApiKeyType;
 }
 
+const sessionCache = new Map<string, { expiresAtMs: number; cachedUntil: number }>();
+
 export async function requireDeveloper(
   ctx: AppContext,
   request: FastifyRequest
@@ -41,14 +43,31 @@ export async function requireDeveloper(
   const token = authHeader.slice("Bearer ".length).trim();
   const payload = await verifyDeveloperJwt(token, ctx.config.JWT_SECRET);
 
+  const cached = sessionCache.get(payload.sessionId);
+  if (cached && cached.cachedUntil > Date.now() && cached.expiresAtMs > Date.now()) {
+    return {
+      id: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      sessionId: payload.sessionId,
+    };
+  }
+
   const sessionRes = await ctx.db.query<{ id: string; expires_at: string }>(
     `SELECT id, expires_at FROM sessions WHERE id = $1 AND developer_id = $2`,
     [payload.sessionId, payload.sub]
   );
   const session = sessionRes.rows[0];
-  if (!session || new Date(session.expires_at).getTime() < Date.now()) {
+  const expiresAtMs = session ? new Date(session.expires_at).getTime() : 0;
+  if (!session || expiresAtMs < Date.now()) {
+    sessionCache.delete(payload.sessionId);
     throw new StorXError("UNAUTHORIZED", "Session expired or revoked", 401);
   }
+
+  sessionCache.set(payload.sessionId, {
+    expiresAtMs,
+    cachedUntil: Date.now() + 15_000,
+  });
 
   return {
     id: payload.sub,

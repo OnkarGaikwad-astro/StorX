@@ -4,6 +4,10 @@ import { AppContext } from "../context.js";
 import { DriveConnectionRepository } from "./drive-connection.repository.js";
 import { TokenEncryptionService } from "./token-encryption.service.js";
 
+// Cache short-lived Google OAuth access tokens in memory per developer to avoid
+// calling oauth2.googleapis.com/token on every request.
+const accessTokenCache = new Map<string, { accessToken: string; expiresAt: number }>();
+
 export async function resolveDriveForDeveloper(
   ctx: AppContext,
   developerId: string,
@@ -18,6 +22,7 @@ export async function resolveDriveForDeveloper(
   const conn = await repo.findByDeveloperId(developerId);
 
   if (conn && conn.status === "revoked") {
+    accessTokenCache.delete(developerId);
     throw new StorXError(
       "DRIVE_AUTH_REVOKED",
       "Your Google Drive authorization was revoked. Please reconnect in Integrations.",
@@ -27,10 +32,16 @@ export async function resolveDriveForDeveloper(
 
   if (conn && conn.status === "connected" && ctx.config.googleOAuthConfigured) {
     const refreshToken = crypto.decrypt(conn.encrypted_refresh_token);
+    const cached = accessTokenCache.get(developerId);
     const drive = new GoogleDriveAdapter({
       clientId: ctx.config.GOOGLE_CLIENT_ID,
       clientSecret: ctx.config.GOOGLE_CLIENT_SECRET,
       refreshToken,
+      accessToken: cached?.accessToken,
+      accessTokenExpiresAt: cached?.expiresAt,
+      onTokenRefreshed: (accessToken, expiresAt) => {
+        accessTokenCache.set(developerId, { accessToken, expiresAt });
+      },
     });
     return { drive, mode: "google_drive" };
   }

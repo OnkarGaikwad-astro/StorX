@@ -10,6 +10,8 @@ export interface WalContext {
 }
 
 export class TransactionManager {
+  private readonly recoveredProjects = new Set<string>();
+
   constructor(private readonly coordinator: Coordinator) {}
 
   async runWrite<T>(
@@ -32,7 +34,10 @@ export class TransactionManager {
 
     const lease = await this.coordinator.acquireLease(`project:${projectId}`);
     try {
-      await this.recoverPendingWal(drive, projectId, folders);
+      if (!this.recoveredProjects.has(projectId)) {
+        await this.recoverPendingWal(drive, projectId, folders);
+        this.recoveredProjects.add(projectId);
+      }
 
       const txId = crypto.randomUUID();
       const createdPageFileIds: string[] = [];
@@ -75,12 +80,6 @@ export class TransactionManager {
         walEntry.status = "COMMITTED";
         walEntry.committedAt = new Date().toISOString();
 
-        await drive.updateFile(
-          walFile.id,
-          JSON.stringify(walEntry, null, 2),
-          "application/json"
-        );
-
         await this.coordinator.invalidatePrefix(`db:${projectId}:`);
 
         if (idempotencyKey) {
@@ -91,7 +90,7 @@ export class TransactionManager {
           );
         }
 
-        // Prune committed WAL entry to keep journal folder clean
+        // Delete WAL entry directly after commit (saves an extra Drive updateFile round-trip)
         await drive.deleteFile(walFile.id).catch(() => {});
 
         return result;
