@@ -91,6 +91,25 @@ export function registerStorageRoutes(app: FastifyInstance, ctx: AppContext): vo
     return ok({ deleted: true });
   });
 
+  app.patch("/api/v1/projects/:projectId/storage/buckets/:bucket", async (request) => {
+    const { projectId, bucket } = request.params as { projectId: string; bucket: string };
+    const access = await requireProjectAccess(ctx, request, projectId);
+    const body = z.object({ public: z.boolean() }).parse(request.body);
+    const { drive } = await resolveDriveForDeveloper(
+      ctx,
+      access.developerId,
+      access.project.storage_mode
+    );
+    const updated = await ctx.storageEngine.updateBucket(
+      drive,
+      projectId,
+      access.project.drive_folder_ids!,
+      bucket,
+      { public: body.public }
+    );
+    return ok(updated);
+  });
+
   const handleListFiles = async (
     projectId: string | undefined,
     bucket: string,
@@ -283,6 +302,46 @@ export function registerStorageRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.post("/api/v1/sdk/storage/buckets/:bucket/files/:fileId/sign", async (request) => {
     const { bucket, fileId } = request.params as { bucket: string; fileId: string };
     return handleSign(undefined, bucket, fileId, request);
+  });
+
+  // Constant unauthenticated public download endpoint (only for public buckets)
+  app.get("/api/v1/storage/public/:projectId/:bucket/:fileId", async (request, reply) => {
+    const { projectId, bucket, fileId } = request.params as {
+      projectId: string;
+      bucket: string;
+      fileId: string;
+    };
+    const projRes = await ctx.db.query<ProjectRow>(
+      `SELECT * FROM projects WHERE id = $1`,
+      [projectId]
+    );
+    const project = projRes.rows[0];
+    if (!project || !project.drive_folder_ids) {
+      throw new StorXError("PROJECT_NOT_FOUND", "Project not found", 404);
+    }
+    const { drive } = await resolveDriveForDeveloper(
+      ctx,
+      project.developer_id,
+      project.storage_mode
+    );
+    const { entry, bucket: bucketInfo, buffer } = await ctx.storageEngine.downloadFile(
+      drive,
+      project.id,
+      project.drive_folder_ids,
+      bucket,
+      fileId
+    );
+    if (!bucketInfo.public) {
+      throw new StorXError(
+        "FORBIDDEN",
+        "This bucket is private. Switch the bucket to Public or use a signed URL.",
+        403
+      );
+    }
+    reply.header("Content-Type", entry.mimeType);
+    reply.header("Content-Disposition", `inline; filename="${entry.name}"`);
+    reply.header("Cache-Control", "public, max-age=3600");
+    return reply.send(buffer);
   });
 
   // Public signed download endpoint

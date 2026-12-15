@@ -248,6 +248,10 @@ class StorageBucketClient {
     );
   }
 
+  getPublicUrl(projectId: string, fileId: string): string {
+    return `${this.client.baseUrl}/api/v1/storage/public/${encodeURIComponent(projectId)}/${encodeURIComponent(this.bucket)}/${encodeURIComponent(fileId)}`;
+  }
+
   async createSignedUrl(
     fileId: string,
     expiresInSeconds = 300

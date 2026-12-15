@@ -90,6 +90,30 @@ export class StorageEngine {
     }
   }
 
+  async updateBucket(
+    drive: DriveAdapter,
+    projectId: string,
+    folders: DriveProjectFolderIds,
+    bucketName: string,
+    patch: { public?: boolean }
+  ): Promise<StorageBucket> {
+    const lease = await this.coordinator.acquireLease(`storage:${projectId}`);
+    try {
+      const index = await this.getIndex(drive, projectId, folders);
+      const bucket = index.buckets[bucketName];
+      if (!bucket) {
+        throw new StorXError("BUCKET_NOT_FOUND", `Bucket '${bucketName}' not found`, 404);
+      }
+      if (patch.public !== undefined) {
+        bucket.public = patch.public;
+      }
+      await this.saveIndex(drive, projectId, folders, index);
+      return bucket;
+    } finally {
+      await lease.release();
+    }
+  }
+
   async deleteBucket(
     drive: DriveAdapter,
     projectId: string,

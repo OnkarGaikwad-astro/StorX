@@ -188,6 +188,31 @@ export default function StorageExplorerPage() {
     }
   };
 
+  const handleToggleBucketPublic = async () => {
+    if (!activeBucket) return;
+    setError(null);
+    try {
+      await apiFetch(
+        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(activeBucket.name)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ public: !activeBucket.public }),
+        }
+      );
+      await loadBuckets();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update bucket visibility");
+    }
+  };
+
+  const handleCopyConstantUrl = async (fileId: string) => {
+    if (!selectedBucket) return;
+    const url = `${API_URL}/api/v1/storage/public/${encodeURIComponent(projectId)}/${encodeURIComponent(selectedBucket)}/${encodeURIComponent(fileId)}`;
+    await navigator.clipboard.writeText(url);
+    setSignedNotice("Constant public URL copied (never expires)!");
+    setTimeout(() => setSignedNotice(null), 4000);
+  };
+
   const handleSignUrl = async (fileId: string) => {
     if (!selectedBucket) return;
     try {
@@ -231,6 +256,8 @@ export default function StorageExplorerPage() {
       setError(err instanceof Error ? err.message : "Delete failed");
     }
   };
+
+  const activeBucket = buckets.find((b) => b.name === selectedBucket) ?? null;
 
   const filteredFiles = searchQuery.trim()
     ? files.filter(
@@ -339,7 +366,18 @@ export default function StorageExplorerPage() {
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-surface">
-                <div className="text-sm font-semibold font-mono">{selectedBucket}</div>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-sm font-semibold font-mono">{selectedBucket}</span>
+                  {activeBucket && (
+                    <button
+                      onClick={handleToggleBucketPublic}
+                      className="px-2.5 py-1 rounded-full border border-border bg-elevated text-[11px] font-semibold hover:border-accent transition-all"
+                      title="Toggle public/private bucket"
+                    >
+                      {activeBucket.public ? "Public (Switch to Private)" : "Private (Make Public for Constant URLs)"}
+                    </button>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-textSecondary absolute left-2.5 top-2" />
@@ -435,12 +473,23 @@ export default function StorageExplorerPage() {
                             >
                               <Edit3 className="w-3.5 h-3.5" /> Rename
                             </button>
-                            <button
-                              onClick={() => handleSignUrl(f.id)}
-                              className="inline-flex items-center gap-1 text-accent hover:underline"
-                            >
-                              <Link2 className="w-3.5 h-3.5" /> Sign
-                            </button>
+                            {activeBucket?.public ? (
+                              <button
+                                onClick={() => handleCopyConstantUrl(f.id)}
+                                className="inline-flex items-center gap-1 text-success font-semibold hover:underline"
+                                title="Copy permanent constant URL"
+                              >
+                                <Link2 className="w-3.5 h-3.5" /> Copy URL
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleSignUrl(f.id)}
+                                className="inline-flex items-center gap-1 text-accent hover:underline"
+                                title="Copy 5-minute signed URL (make bucket Public for a constant URL)"
+                              >
+                                <Link2 className="w-3.5 h-3.5" /> Sign (5m)
+                              </button>
+                            )}
                             <button
                               onClick={() => handleDownload(f)}
                               className="inline-flex items-center gap-1 text-textPrimary hover:underline"
