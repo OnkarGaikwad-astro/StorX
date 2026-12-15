@@ -5,21 +5,22 @@
 :root {
   /* Smart_Spend High Contrast Ocean Coast (Light) */
   --bg: #f6f6e9;
-  --sidebar: rgba(141, 190, 222, 0.35);
-  --surface: rgba(141, 190, 222, 0.35);
-  --elevated: rgba(141, 190, 222, 0.55);
-  --border: rgba(141, 190, 222, 0.6);
-  --text-primary: #2a4b61;
-  --text-secondary: #5c7f9b;
-  --accent: #447a9c;
-  --accent-soft: rgba(68, 122, 156, 0.15);
+  --sidebar: rgba(246, 246, 233, 0.86);
+  --surface: rgba(255, 255, 255, 0.78);
+  --elevated: rgba(141, 190, 222, 0.26);
+  --modal: #ffffff;
+  --border: rgba(68, 122, 156, 0.28);
+  --text-primary: #162c3d;
+  --text-secondary: #3e5f7a;
+  --accent: #3a6d8c;
+  --accent-soft: rgba(68, 122, 156, 0.16);
   --secondary: #7da2c8;
-  --secondary-soft: rgba(125, 162, 200, 0.15);
-  --success: #10b981;
-  --success-soft: rgba(16, 185, 129, 0.15);
-  --warning: #d97706;
-  --danger: #ef4444;
-  --danger-soft: rgba(239, 68, 68, 0.1);
+  --secondary-soft: rgba(125, 162, 200, 0.18);
+  --success: #059669;
+  --success-soft: rgba(16, 185, 129, 0.16);
+  --warning: #b45309;
+  --danger: #dc2626;
+  --danger-soft: rgba(239, 68, 68, 0.14);
 }
 
 .dark {
@@ -28,18 +29,19 @@
   --sidebar: #181c23;
   --surface: #181c23;
   --elevated: #222731;
-  --border: rgba(255, 255, 255, 0.08);
-  --text-primary: #e4e8ed;
-  --text-secondary: #818c98;
-  --accent: #829bb4;
-  --accent-soft: rgba(130, 155, 180, 0.12);
+  --modal: #181c23;
+  --border: rgba(255, 255, 255, 0.1);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent: #7aa2c4;
+  --accent-soft: rgba(130, 155, 180, 0.15);
   --secondary: #729e8b;
-  --secondary-soft: rgba(114, 158, 139, 0.12);
-  --success: #729e8b;
-  --success-soft: rgba(114, 158, 139, 0.12);
-  --warning: #d4a56a;
-  --danger: #ce787c;
-  --danger-soft: rgba(206, 120, 124, 0.12);
+  --secondary-soft: rgba(114, 158, 139, 0.15);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
 }
 
 html,
@@ -66,6 +68,10 @@ html.dark body {
 .bg-sidebar {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+}
+
+.bg-modal {
+  background-color: var(--modal);
 }
 
 @keyframes fadeSlideUp {

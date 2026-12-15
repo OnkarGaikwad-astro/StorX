@@ -992,7 +992,7 @@ export default function DatabaseExplorerPage() {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleAddColumn}
-            className="w-full max-w-md rounded-[18px] border border-border bg-surface p-6 space-y-4 animate-fade-up"
+            className="w-full max-w-md rounded-[18px] border border-border bg-modal shadow-2xl p-6 space-y-4 animate-fade-up"
           >
             <h3 className="text-base font-semibold">
               Add Column to <span className="font-mono">{activeTable.schema.name}</span>
@@ -1067,7 +1067,7 @@ export default function DatabaseExplorerPage() {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleRenameTable}
-            className="w-full max-w-sm rounded-[18px] border border-border bg-surface p-6 space-y-4 animate-fade-up"
+            className="w-full max-w-sm rounded-[18px] border border-border bg-modal shadow-2xl p-6 space-y-4 animate-fade-up"
           >
             <h3 className="text-base font-semibold">Rename Table</h3>
             <input
@@ -1102,7 +1102,7 @@ export default function DatabaseExplorerPage() {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateTable}
-            className="w-full max-w-lg rounded-[18px] border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-fade-up"
+            className="w-full max-w-lg rounded-[18px] border border-border bg-modal shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-fade-up"
           >
             <h3 className="text-base font-semibold">Create Database Table</h3>
             <div>
@@ -1220,7 +1220,7 @@ export default function DatabaseExplorerPage() {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleInsertRecord}
-            className="w-full max-w-md rounded-[18px] border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-fade-up"
+            className="w-full max-w-md rounded-[18px] border border-border bg-modal shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-fade-up"
           >
             <h3 className="text-base font-semibold">
               Insert into <span className="font-mono">{activeTable.schema.name}</span>
@@ -1267,7 +1267,7 @@ export default function DatabaseExplorerPage() {
       {/* Edit Record JSON Modal */}
       {editingRecord && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-[18px] border border-border bg-surface p-6 space-y-4 animate-fade-up">
+          <div className="w-full max-w-lg rounded-[18px] border border-border bg-modal shadow-2xl p-6 space-y-4 animate-fade-up">
             <h3 className="text-base font-semibold">Inspect & Edit Record (JSON)</h3>
             <textarea
               rows={12}

@@ -470,7 +470,7 @@ export default function StorageExplorerPage() {
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <form
             onSubmit={handleRenameFile}
-            className="w-full max-w-sm rounded-xl border border-border bg-surface p-6 space-y-4"
+            className="w-full max-w-sm rounded-xl border border-border bg-modal shadow-2xl p-6 space-y-4"
           >
             <h3 className="text-base font-semibold">Rename File</h3>
             <input
@@ -502,7 +502,7 @@ export default function StorageExplorerPage() {
       {/* Preview Modal */}
       {preview && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl rounded-xl border border-border bg-surface p-5 space-y-4 max-h-[85vh] overflow-auto">
+          <div className="w-full max-w-2xl rounded-xl border border-border bg-modal shadow-2xl p-5 space-y-4 max-h-[85vh] overflow-auto">
             <div className="flex items-center justify-between">
               <span className="text-sm font-mono font-semibold">{preview.file.path}</span>
               <button

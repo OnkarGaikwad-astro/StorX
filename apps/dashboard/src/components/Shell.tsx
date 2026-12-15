@@ -287,7 +287,7 @@ export function AppShell({
                   <ChevronsUpDown className="w-3.5 h-3.5 text-textSecondary" />
                 </button>
                 {switcherOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-[14px] border border-border bg-surface backdrop-blur-xl shadow-lg z-50 py-1.5 max-h-64 overflow-y-auto animate-fade-up">
+                  <div className="absolute right-0 mt-2 w-56 rounded-[14px] border border-border bg-modal shadow-2xl z-50 py-1.5 max-h-64 overflow-y-auto animate-fade-up">
                     <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-textSecondary">
                       Switch Project
                     </div>
@@ -359,7 +359,7 @@ export function AppShell({
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-[16px] border border-border bg-surface backdrop-blur-xl shadow-lg z-50 p-2 animate-fade-up">
+                <div className="absolute right-0 mt-2 w-64 rounded-[16px] border border-border bg-modal shadow-2xl z-50 p-2 animate-fade-up">
                   <div className="px-3 py-2.5 border-b border-border flex items-center gap-3">
                     {profile?.avatarUrl ? (
                       <img
