@@ -14,16 +14,47 @@ import {
   HardDrive,
   KeyRound,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Moon,
   Plug,
   Settings,
   Sun,
+  User,
   X,
 } from "lucide-react";
-import { apiFetch, getAuthToken, Project, setAuthToken } from "@/lib/api";
+import { apiFetch, DeveloperProfile, getAuthToken, Project, setAuthToken } from "@/lib/api";
 import { useTheme } from "./ThemeProvider";
+
+export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="space-y-3 p-4 animate-fade-up">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div
+          key={i}
+          className="h-10 rounded-[12px] skeleton-shimmer"
+          style={{ opacity: 1 - i * 0.14 }}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function DriveSyncBar({ active, label }: { active: boolean; label?: string }) {
+  if (!active) return null;
+  return (
+    <div className="mb-4 rounded-[12px] border border-accent/30 bg-[var(--accent-soft)] overflow-hidden animate-fade-up">
+      <div className="px-3.5 py-2 flex items-center gap-2 text-xs font-medium text-textPrimary">
+        <Loader2 className="w-3.5 h-3.5 text-accent animate-spin shrink-0" />
+        <span>{label || "Syncing with Google Drive..."}</span>
+      </div>
+      <div className="h-0.5 w-full bg-border overflow-hidden">
+        <div className="h-full bg-accent progress-bar-indeterminate" />
+      </div>
+    </div>
+  );
+}
 
 export function CodeBlock({ code, language = "ts" }: { code: string; language?: string }) {
   const [copied, setCopied] = useState(false);
@@ -37,7 +68,9 @@ export function CodeBlock({ code, language = "ts" }: { code: string; language?: 
   return (
     <div className="relative rounded-[14px] border border-border bg-surface overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-elevated text-xs text-textSecondary">
-        <span className="font-mono uppercase tracking-wider text-[11px] font-semibold">{language}</span>
+        <span className="font-mono uppercase tracking-wider text-[11px] font-semibold">
+          {language}
+        </span>
         <button
           onClick={handleCopy}
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-surface hover:text-textPrimary transition-colors"
@@ -89,7 +122,7 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-14 px-6 rounded-[18px] border border-dashed border-border bg-surface">
+    <div className="flex flex-col items-center justify-center text-center py-14 px-6 rounded-[18px] border border-dashed border-border bg-surface animate-fade-up">
       <div className="w-12 h-12 rounded-[14px] bg-[var(--accent-soft)] text-accent flex items-center justify-center mb-3.5">
         <Icon className="w-5 h-5" />
       </div>
@@ -116,12 +149,31 @@ export function AppShell({
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [profile, setProfile] = useState<DeveloperProfile | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
     if (!getAuthToken()) return;
+    // Hydrate cached profile immediately to prevent layout flicker
+    const cachedProf = sessionStorage.getItem("storx_profile_cache");
+    if (cachedProf) {
+      try {
+        setProfile(JSON.parse(cachedProf) as DeveloperProfile);
+      } catch {
+        // Ignore invalid cache
+      }
+    }
+
     apiFetch<Project[]>("/api/v1/projects")
       .then(setProjects)
+      .catch(() => {});
+
+    apiFetch<{ developer: DeveloperProfile }>("/api/v1/auth/me")
+      .then((res) => {
+        setProfile(res.developer);
+        sessionStorage.setItem("storx_profile_cache", JSON.stringify(res.developer));
+      })
       .catch(() => {});
   }, [projectId]);
 
@@ -149,11 +201,20 @@ export function AppShell({
     } catch {
       // Ignore error on logout
     }
+    sessionStorage.removeItem("storx_profile_cache");
     setAuthToken(null);
     router.push("/login");
   };
 
   const navItems = projectNav.length > 0 ? projectNav : globalNav;
+  const initials = profile?.name
+    ? profile.name
+        .split(" ")
+        .map((n) => n[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : "U";
 
   return (
     <div className="min-h-screen flex flex-col text-textPrimary selection:bg-[var(--accent-soft)] selection:text-accent">
@@ -163,12 +224,12 @@ export function AppShell({
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setMobileOpen((v) => !v)}
-              className="md:hidden p-1.5 rounded-full hover:bg-elevated text-textSecondary hover:text-textPrimary"
+              className="md:hidden p-1.5 rounded-full hover:bg-elevated text-textSecondary hover:text-textPrimary transition-colors"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <Link href="/dashboard" className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-[12px] bg-[var(--accent-soft)] border border-border flex items-center justify-center shadow-sm">
+            <Link href="/dashboard" className="flex items-center gap-2.5 group">
+              <div className="w-8 h-8 rounded-[12px] bg-[var(--accent-soft)] border border-border flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
                 <Database className="w-4 h-4 text-accent" />
               </div>
               <span className="font-semibold text-[17px] tracking-tight">StorX</span>
@@ -183,10 +244,10 @@ export function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`px-4 py-2 text-[13px] font-medium rounded-full transition-colors ${
+                  className={`px-4 py-2 text-[13px] font-medium rounded-full transition-all ${
                     active
-                      ? "bg-elevated text-textPrimary"
-                      : "text-textSecondary hover:text-textPrimary hover:bg-elevated"
+                      ? "bg-elevated text-textPrimary shadow-sm"
+                      : "text-textSecondary hover:text-textPrimary hover:bg-elevated/70"
                   }`}
                 >
                   {item.label}
@@ -195,13 +256,16 @@ export function AppShell({
             })}
           </div>
 
-          {/* Right Controls: Project Switcher Pill, Theme Toggle, Sign Out */}
+          {/* Right Controls: Project Switcher Pill, Theme Toggle, Profile Avatar */}
           <div className="flex items-center gap-2">
             {projects.length > 0 && (
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setSwitcherOpen((v) => !v)}
+                  onClick={() => {
+                    setSwitcherOpen((v) => !v);
+                    setProfileOpen(false);
+                  }}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-elevated border border-border hover:border-accent text-[12px] font-semibold text-textPrimary transition-all"
                 >
                   <FolderGit2 className="w-3.5 h-3.5 text-accent" />
@@ -213,7 +277,7 @@ export function AppShell({
                   <ChevronsUpDown className="w-3.5 h-3.5 text-textSecondary" />
                 </button>
                 {switcherOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-[14px] border border-border bg-surface backdrop-blur-xl shadow-lg z-50 py-1.5 max-h-64 overflow-y-auto">
+                  <div className="absolute right-0 mt-2 w-56 rounded-[14px] border border-border bg-surface backdrop-blur-xl shadow-lg z-50 py-1.5 max-h-64 overflow-y-auto animate-fade-up">
                     <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-textSecondary">
                       Switch Project
                     </div>
@@ -224,7 +288,7 @@ export function AppShell({
                           setSwitcherOpen(false);
                           router.push(`/projects/${p.id}`);
                         }}
-                        className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-elevated ${
+                        className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-elevated transition-colors ${
                           p.id === projectId ? "text-accent font-semibold" : "text-textPrimary"
                         }`}
                       >
@@ -251,24 +315,92 @@ export function AppShell({
             <button
               onClick={toggleTheme}
               title="Toggle theme"
-              className="p-2 rounded-full bg-elevated border border-border text-textSecondary hover:text-textPrimary transition-colors"
+              className="p-2 rounded-full bg-elevated border border-border text-textSecondary hover:text-textPrimary transition-all hover:scale-105"
             >
               {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            <button
-              onClick={handleLogout}
-              title="Sign out"
-              className="p-2 rounded-full bg-elevated border border-border text-textSecondary hover:text-danger transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            {/* Google Account Avatar Profile Pill */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen((v) => !v);
+                  setSwitcherOpen(false);
+                }}
+                title={profile?.name || "Profile"}
+                className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-elevated border border-border hover:border-accent transition-all"
+              >
+                {profile?.avatarUrl ? (
+                  <img
+                    src={profile.avatarUrl}
+                    alt={profile.name}
+                    referrerPolicy="no-referrer"
+                    className="w-6 h-6 rounded-full object-cover border border-border"
+                  />
+                ) : (
+                  <div className="w-6 h-6 rounded-full bg-accent text-white text-[10px] font-bold flex items-center justify-center">
+                    {initials}
+                  </div>
+                )}
+                <span className="text-[12px] font-semibold hidden sm:inline max-w-[90px] truncate">
+                  {profile?.name || "Profile"}
+                </span>
+              </button>
+
+              {profileOpen && (
+                <div className="absolute right-0 mt-2 w-64 rounded-[16px] border border-border bg-surface backdrop-blur-xl shadow-lg z-50 p-2 animate-fade-up">
+                  <div className="px-3 py-2.5 border-b border-border flex items-center gap-3">
+                    {profile?.avatarUrl ? (
+                      <img
+                        src={profile.avatarUrl}
+                        alt={profile.name}
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover border border-border shrink-0"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-accent text-white text-xs font-bold flex items-center justify-center shrink-0">
+                        {initials}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold truncate">{profile?.name || "Developer"}</div>
+                      <div className="text-[11px] font-mono text-textSecondary truncate">
+                        {profile?.email}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="py-1 space-y-0.5">
+                    <Link
+                      href="/settings"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs hover:bg-elevated transition-colors"
+                    >
+                      <User className="w-3.5 h-3.5 text-accent" /> Profile & Settings
+                    </Link>
+                    <Link
+                      href="/integrations"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs hover:bg-elevated transition-colors"
+                    >
+                      <Plug className="w-3.5 h-3.5 text-accent" /> Google Drive
+                    </Link>
+                    <button
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-danger hover:bg-[var(--danger-soft)] transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" /> Sign out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Mobile Nav Drawer */}
         {mobileOpen && (
-          <div className="md:hidden border-t border-border bg-surface px-4 py-3 space-y-1">
+          <div className="md:hidden border-t border-border bg-surface px-4 py-3 space-y-1 animate-fade-up">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
@@ -317,7 +449,7 @@ export function AppShell({
         </div>
       )}
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-5 py-6">{children}</main>
+      <main className="flex-1 max-w-6xl w-full mx-auto px-5 py-6 animate-fade-up">{children}</main>
     </div>
   );
 }

@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS google_connections (
   developer_id UUID NOT NULL UNIQUE REFERENCES developers(id) ON DELETE CASCADE,
   google_account_id TEXT,
   google_email TEXT NOT NULL,
+  google_name TEXT,
+  google_avatar_url TEXT,
   encrypted_refresh_token TEXT NOT NULL,
   scope TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'connected',
@@ -51,6 +53,8 @@ CREATE TABLE IF NOT EXISTS google_connections (
 );
 
 ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS google_account_id TEXT;
+ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS google_name TEXT;
+ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS google_avatar_url TEXT;
 ALTER TABLE google_connections ADD COLUMN IF NOT EXISTS root_folder_id TEXT;
 
 CREATE TABLE IF NOT EXISTS projects (

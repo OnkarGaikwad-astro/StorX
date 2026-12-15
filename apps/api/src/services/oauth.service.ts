@@ -23,6 +23,8 @@ export interface ExchangedOAuthTokens {
   scope: string;
   googleAccountId: string | null;
   googleEmail: string;
+  googleName: string | null;
+  googleAvatarUrl: string | null;
 }
 
 export class OAuthService {
@@ -137,7 +139,7 @@ export class OAuthService {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
     const userInfo = userRes.ok
-      ? ((await userRes.json()) as { id?: string; email?: string })
+      ? ((await userRes.json()) as { id?: string; email?: string; name?: string; picture?: string })
       : {};
 
     return {
@@ -146,6 +148,8 @@ export class OAuthService {
       scope: tokens.scope ?? STORX_DRIVE_SCOPE,
       googleAccountId: userInfo.id ?? null,
       googleEmail: userInfo.email ?? "connected-google-user",
+      googleName: userInfo.name ?? null,
+      googleAvatarUrl: userInfo.picture ?? null,
     };
   }
 

@@ -4,18 +4,21 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowUpDown,
+  Check,
   Columns3,
   Database,
   Download,
   Edit3,
   Filter,
+  Loader2,
   Plus,
   RefreshCw,
   Search,
   Table2,
   Trash2,
+  X,
 } from "lucide-react";
-import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
+import { AppShell, DriveSyncBar, EmptyState, LoadingSkeleton, StatusBadge } from "@/components/Shell";
 import { apiFetch, ColumnDef, getAuthToken, Project, TableInfo } from "@/lib/api";
 
 const COLUMN_TYPES: ColumnDef["type"][] = [
@@ -62,8 +65,14 @@ export default function DatabaseExplorerPage() {
   const [showFilterBar, setShowFilterBar] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [loadingRecords, setLoadingRecords] = useState(false);
+  const [syncLabel, setSyncLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Inline row editing state
+  const [inlineRowKey, setInlineRowKey] = useState<string | null>(null);
+  const [inlineDraft, setInlineDraft] = useState<Record<string, unknown>>({});
 
   // Create table modal
   const [showCreateTable, setShowCreateTable] = useState(false);
@@ -127,6 +136,7 @@ export default function DatabaseExplorerPage() {
       setTotal(0);
       return;
     }
+    setLoadingRecords(true);
     try {
       const qs = new URLSearchParams({
         limit: String(pageSize),
@@ -140,7 +150,10 @@ export default function DatabaseExplorerPage() {
         qs.set("filterCol", filterCol);
         qs.set("filterOp", filterOp);
         if (filterOp !== "is_null") {
-          qs.set("filterVal", filterOp === "ilike" && !filterVal.includes("%") ? `%${filterVal}%` : filterVal);
+          qs.set(
+            "filterVal",
+            filterOp === "ilike" && !filterVal.includes("%") ? `%${filterVal}%` : filterVal
+          );
         }
       }
 
@@ -151,6 +164,8 @@ export default function DatabaseExplorerPage() {
       setTotal(res.total);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load records");
+    } finally {
+      setLoadingRecords(false);
     }
   }, [projectId, selectedTable, page, orderBy, orderDir, filterCol, filterOp, filterVal]);
 
@@ -168,9 +183,73 @@ export default function DatabaseExplorerPage() {
 
   const activeTable = tables.find((t) => t.schema.name === selectedTable) ?? null;
 
+  const startInlineEdit = (rec: Record<string, unknown>) => {
+    if (!activeTable) return;
+    const pkVal = String(rec[activeTable.schema.primaryKey]);
+    setInlineRowKey(pkVal);
+    const draft: Record<string, unknown> = {};
+    for (const col of activeTable.schema.columns) {
+      draft[col.name] = rec[col.name];
+    }
+    setInlineDraft(draft);
+  };
+
+  const cancelInlineEdit = () => {
+    setInlineRowKey(null);
+    setInlineDraft({});
+  };
+
+  const saveInlineEdit = async (rec: Record<string, unknown>) => {
+    if (!activeTable) return;
+    const pk = activeTable.schema.primaryKey;
+    const pkVal = rec[pk];
+    setError(null);
+    setSyncLabel("Saving row changes to Google Drive...");
+    try {
+      const patch: Record<string, unknown> = {};
+      for (const col of activeTable.schema.columns) {
+        if (col.name === pk) continue;
+        const val = inlineDraft[col.name];
+        if (val === "" && col.nullable) {
+          patch[col.name] = null;
+        } else if (col.type === "integer" && val !== null && val !== undefined) {
+          patch[col.name] = parseInt(String(val), 10);
+        } else if (col.type === "float" && val !== null && val !== undefined) {
+          patch[col.name] = parseFloat(String(val));
+        } else if (col.type === "boolean") {
+          patch[col.name] = Boolean(val);
+        } else if (col.type === "json" && typeof val === "string") {
+          patch[col.name] = val.trim() ? JSON.parse(val) : null;
+        } else {
+          patch[col.name] = val;
+        }
+      }
+
+      await apiFetch(
+        `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}/records`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            values: patch,
+            where: [{ column: pk, op: "eq", value: pkVal }],
+          }),
+        }
+      );
+      setInlineRowKey(null);
+      setInlineDraft({});
+      await loadRecords();
+      flashNotice("Row saved to Drive.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save row");
+    } finally {
+      setSyncLabel(null);
+    }
+  };
+
   const handleCreateTable = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSyncLabel(`Creating table '${newTableName.trim()}' in Google Drive...`);
     try {
       await apiFetch(`/api/v1/projects/${projectId}/database/tables`, {
         method: "POST",
@@ -188,6 +267,8 @@ export default function DatabaseExplorerPage() {
       flashNotice(`Table '${createdName}' created in Drive.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create table");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
@@ -195,6 +276,7 @@ export default function DatabaseExplorerPage() {
     e.preventDefault();
     if (!activeTable) return;
     setError(null);
+    setSyncLabel(`Adding column '${addColDef.name.trim()}'...`);
     try {
       await apiFetch(
         `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}`,
@@ -212,12 +294,15 @@ export default function DatabaseExplorerPage() {
           }),
         }
       );
+      const colName = addColDef.name.trim();
       setAddColDef({ name: "", type: "string", nullable: true, unique: false });
       setShowAddColumn(false);
       await loadTables();
-      flashNotice(`Column '${addColDef.name.trim()}' added.`);
+      flashNotice(`Column '${colName}' added.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add column");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
@@ -225,6 +310,7 @@ export default function DatabaseExplorerPage() {
     if (!activeTable) return;
     if (!confirm(`Remove column '${colName}' from '${activeTable.schema.name}' schema?`)) return;
     setError(null);
+    setSyncLabel(`Removing column '${colName}'...`);
     try {
       await apiFetch(
         `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}`,
@@ -237,6 +323,8 @@ export default function DatabaseExplorerPage() {
       flashNotice(`Column '${colName}' removed.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to remove column");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
@@ -244,6 +332,7 @@ export default function DatabaseExplorerPage() {
     e.preventDefault();
     if (!activeTable || !renameTableTo.trim()) return;
     setError(null);
+    setSyncLabel(`Renaming table to '${renameTableTo.trim()}'...`);
     try {
       const target = renameTableTo.trim();
       await apiFetch(
@@ -259,6 +348,8 @@ export default function DatabaseExplorerPage() {
       flashNotice(`Table renamed to '${target}'.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to rename table");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
@@ -266,6 +357,7 @@ export default function DatabaseExplorerPage() {
     e.preventDefault();
     if (!activeTable) return;
     setError(null);
+    setSyncLabel("Inserting record into Google Drive...");
     try {
       const payload: Record<string, unknown> = {};
       for (const col of activeTable.schema.columns) {
@@ -290,6 +382,8 @@ export default function DatabaseExplorerPage() {
       flashNotice("Record inserted.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Insert failed");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
@@ -298,6 +392,7 @@ export default function DatabaseExplorerPage() {
     const pk = activeTable.schema.primaryKey;
     const pkVal = rec[pk];
     if (!confirm(`Delete record where ${pk} = ${String(pkVal)}?`)) return;
+    setSyncLabel("Deleting record from Google Drive...");
     try {
       await apiFetch(
         `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(activeTable.schema.name)}/records`,
@@ -310,6 +405,8 @@ export default function DatabaseExplorerPage() {
       flashNotice("Record deleted.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
@@ -317,6 +414,7 @@ export default function DatabaseExplorerPage() {
     if (!activeTable || !editingRecord) return;
     const pk = activeTable.schema.primaryKey;
     const pkVal = editingRecord[pk];
+    setSyncLabel("Updating record in Google Drive...");
     try {
       const patch = JSON.parse(editPatchJson) as Record<string, unknown>;
       delete patch[pk];
@@ -335,11 +433,14 @@ export default function DatabaseExplorerPage() {
       flashNotice("Record updated.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
   const handleDropTable = async (tableName: string) => {
     if (!confirm(`Drop table "${tableName}" and all its Drive pages?`)) return;
+    setSyncLabel(`Dropping table '${tableName}'...`);
     try {
       await apiFetch(
         `/api/v1/projects/${projectId}/database/tables/${encodeURIComponent(tableName)}`,
@@ -350,6 +451,8 @@ export default function DatabaseExplorerPage() {
       flashNotice(`Table '${tableName}' dropped.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Drop table failed");
+    } finally {
+      setSyncLabel(null);
     }
   };
 
@@ -381,13 +484,15 @@ export default function DatabaseExplorerPage() {
 
   return (
     <AppShell projectId={projectId} projectName={project?.name} title="Database Explorer">
+      <DriveSyncBar active={Boolean(syncLabel)} label={syncLabel ?? undefined} />
+
       {error && (
-        <div className="mb-4 p-3 rounded-lg border border-danger/40 bg-danger/10 text-xs text-danger">
+        <div className="mb-4 p-3.5 rounded-[14px] border border-danger/40 bg-[var(--danger-soft)] text-xs text-danger animate-fade-up">
           {error}
         </div>
       )}
       {notice && (
-        <div className="mb-4 p-3 rounded-lg border border-success/40 bg-success/10 text-xs text-success">
+        <div className="mb-4 p-3.5 rounded-[14px] border border-success/40 bg-[var(--success-soft)] text-xs text-success animate-fade-up">
           {notice}
         </div>
       )}
@@ -401,15 +506,15 @@ export default function DatabaseExplorerPage() {
             </span>
             <button
               onClick={() => setShowCreateTable(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent text-white text-xs font-medium hover:opacity-90"
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-accent text-white text-xs font-semibold hover:opacity-90 transition-all"
             >
               <Plus className="w-3.5 h-3.5" /> New
             </button>
           </div>
 
-          <div className="rounded-xl border border-border bg-surface divide-y divide-border overflow-hidden">
+          <div className="rounded-[14px] border border-border bg-surface divide-y divide-border overflow-hidden">
             {loading ? (
-              <div className="p-4 text-xs text-textSecondary">Loading tables...</div>
+              <LoadingSkeleton rows={4} />
             ) : tables.length === 0 ? (
               <div className="p-4 text-xs text-textSecondary">No tables yet.</div>
             ) : (
@@ -418,14 +523,15 @@ export default function DatabaseExplorerPage() {
                 return (
                   <div
                     key={t.schema.name}
-                    className={`flex items-center justify-between px-3 py-2.5 text-xs cursor-pointer transition-colors ${
-                      active ? "bg-accent/15 text-accent font-medium" : "hover:bg-elevated"
+                    className={`flex items-center justify-between px-3.5 py-2.5 text-xs cursor-pointer transition-colors ${
+                      active ? "bg-[var(--accent-soft)] text-accent font-semibold" : "hover:bg-elevated/60"
                     }`}
                     onClick={() => {
                       setSelectedTable(t.schema.name);
                       setPage(0);
                       setOrderBy("");
                       setFilterCol("");
+                      cancelInlineEdit();
                     }}
                   >
                     <div className="flex items-center gap-2 truncate">
@@ -452,7 +558,7 @@ export default function DatabaseExplorerPage() {
               action={
                 <button
                   onClick={() => setShowCreateTable(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold"
                 >
                   <Plus className="w-3.5 h-3.5" /> Create Table
                 </button>
@@ -461,18 +567,18 @@ export default function DatabaseExplorerPage() {
           ) : (
             <>
               {/* Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-surface">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-[14px] border border-border bg-surface">
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-semibold font-mono">{activeTable.schema.name}</span>
                   <span className="text-xs text-textSecondary tabular-nums">
                     {total} rows • v{activeTable.manifest.currentVersion}
                   </span>
-                  <div className="flex items-center rounded-lg border border-border bg-bg p-0.5 text-xs">
+                  <div className="flex items-center rounded-full border border-border bg-elevated/60 p-0.5 text-xs">
                     <button
                       onClick={() => setActiveTab("data")}
-                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                      className={`px-3 py-1 rounded-full transition-colors ${
                         activeTab === "data"
-                          ? "bg-accent text-white font-medium"
+                          ? "bg-accent text-white font-semibold"
                           : "text-textSecondary hover:text-textPrimary"
                       }`}
                     >
@@ -480,9 +586,9 @@ export default function DatabaseExplorerPage() {
                     </button>
                     <button
                       onClick={() => setActiveTab("schema")}
-                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                      className={`px-3 py-1 rounded-full transition-colors ${
                         activeTab === "schema"
-                          ? "bg-accent text-white font-medium"
+                          ? "bg-accent text-white font-semibold"
                           : "text-textSecondary hover:text-textPrimary"
                       }`}
                     >
@@ -501,14 +607,14 @@ export default function DatabaseExplorerPage() {
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Quick search..."
-                          className="pl-8 pr-3 py-1.5 rounded-lg border border-border bg-bg text-xs focus:outline-none focus:border-accent w-40"
+                          className="pl-8 pr-3 py-1.5 rounded-full border border-border bg-elevated/40 text-xs focus:outline-none focus:border-accent w-40"
                         />
                       </div>
                       <button
                         onClick={() => setShowFilterBar((v) => !v)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs ${
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs transition-colors ${
                           showFilterBar || filterCol
-                            ? "border-accent text-accent bg-accent/10"
+                            ? "border-accent text-accent bg-[var(--accent-soft)]"
                             : "border-border hover:bg-elevated"
                         }`}
                       >
@@ -516,14 +622,14 @@ export default function DatabaseExplorerPage() {
                       </button>
                       <button
                         onClick={handleExportJson}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs hover:bg-elevated"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-xs hover:bg-elevated"
                         title="Export visible records to JSON"
                       >
                         <Download className="w-3.5 h-3.5" /> JSON
                       </button>
                       <button
                         onClick={() => setShowInsert(true)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-medium hover:opacity-90"
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-accent text-white text-xs font-semibold hover:opacity-90"
                       >
                         <Plus className="w-3.5 h-3.5" /> Insert Row
                       </button>
@@ -531,7 +637,7 @@ export default function DatabaseExplorerPage() {
                   )}
                   <button
                     onClick={() => setShowAddColumn(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border text-xs hover:bg-elevated"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-xs hover:bg-elevated"
                   >
                     <Columns3 className="w-3.5 h-3.5" /> Add Column
                   </button>
@@ -540,7 +646,7 @@ export default function DatabaseExplorerPage() {
                       setRenameTableTo(activeTable.schema.name);
                       setShowRenameTable(true);
                     }}
-                    className="p-1.5 rounded-lg border border-border hover:bg-elevated"
+                    className="p-1.5 rounded-full border border-border hover:bg-elevated"
                     title="Rename table"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
@@ -550,14 +656,14 @@ export default function DatabaseExplorerPage() {
                       loadTables();
                       loadRecords();
                     }}
-                    className="p-1.5 rounded-lg border border-border hover:bg-elevated"
+                    className="p-1.5 rounded-full border border-border hover:bg-elevated"
                     title="Refresh"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingRecords ? "animate-spin" : ""}`} />
                   </button>
                   <button
                     onClick={() => handleDropTable(activeTable.schema.name)}
-                    className="p-1.5 rounded-lg border border-border text-textSecondary hover:text-danger"
+                    className="p-1.5 rounded-full border border-border text-textSecondary hover:text-danger"
                     title="Drop table"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -567,11 +673,11 @@ export default function DatabaseExplorerPage() {
 
               {/* Filter Bar */}
               {activeTab === "data" && showFilterBar && (
-                <div className="p-3 rounded-xl border border-border bg-surface flex flex-wrap items-center gap-2 text-xs">
+                <div className="p-3 rounded-[14px] border border-border bg-surface flex flex-wrap items-center gap-2 text-xs animate-fade-up">
                   <select
                     value={filterCol}
                     onChange={(e) => setFilterCol(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-border bg-bg font-mono"
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-elevated/50 font-mono"
                   >
                     <option value="">Select column...</option>
                     {activeTable.schema.columns.map((c) => (
@@ -583,7 +689,7 @@ export default function DatabaseExplorerPage() {
                   <select
                     value={filterOp}
                     onChange={(e) => setFilterOp(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-border bg-bg"
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-elevated/50"
                   >
                     {FILTER_OPS.map((op) => (
                       <option key={op.value} value={op.value}>
@@ -597,7 +703,7 @@ export default function DatabaseExplorerPage() {
                       value={filterVal}
                       onChange={(e) => setFilterVal(e.target.value)}
                       placeholder="Value..."
-                      className="px-2.5 py-1.5 rounded-lg border border-border bg-bg font-mono"
+                      className="px-2.5 py-1.5 rounded-lg border border-border bg-elevated/50 font-mono"
                     />
                   )}
                   <button
@@ -605,7 +711,7 @@ export default function DatabaseExplorerPage() {
                       setFilterCol("");
                       setFilterVal("");
                     }}
-                    className="px-2.5 py-1.5 rounded-lg border border-border text-textSecondary hover:text-textPrimary"
+                    className="px-3 py-1.5 rounded-full border border-border text-textSecondary hover:text-textPrimary"
                   >
                     Clear
                   </button>
@@ -614,87 +720,190 @@ export default function DatabaseExplorerPage() {
 
               {activeTab === "data" ? (
                 <>
-                  <div className="rounded-xl border border-border bg-surface overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-border bg-elevated/60 text-textSecondary font-mono">
-                        <tr>
-                          {activeTable.schema.columns.map((col) => (
-                            <th
-                              key={col.name}
-                              onClick={() => toggleSort(col.name)}
-                              className="px-3.5 py-2.5 whitespace-nowrap cursor-pointer hover:text-textPrimary select-none"
-                            >
-                              <div className="inline-flex items-center gap-1">
-                                <span>{col.name}</span>
-                                <span className="text-[10px] opacity-60">({col.type})</span>
-                                <ArrowUpDown className="w-3 h-3 opacity-40" />
-                              </div>
-                            </th>
-                          ))}
-                          <th className="px-3.5 py-2.5 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {filteredRecords.length === 0 ? (
+                  <div className="rounded-[14px] border border-border bg-surface overflow-x-auto">
+                    {loadingRecords && records.length === 0 ? (
+                      <LoadingSkeleton rows={5} />
+                    ) : (
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-border bg-elevated/60 text-textSecondary font-mono">
                           <tr>
-                            <td
-                              colSpan={activeTable.schema.columns.length + 1}
-                              className="px-4 py-10 text-center text-textSecondary"
-                            >
-                              No records found. Click &quot;Insert Row&quot; to add data.
-                            </td>
+                            {activeTable.schema.columns.map((col) => (
+                              <th
+                                key={col.name}
+                                onClick={() => toggleSort(col.name)}
+                                className="px-3.5 py-2.5 whitespace-nowrap cursor-pointer hover:text-textPrimary select-none"
+                              >
+                                <div className="inline-flex items-center gap-1">
+                                  <span>{col.name}</span>
+                                  <span className="text-[10px] opacity-60">({col.type})</span>
+                                  <ArrowUpDown className="w-3 h-3 opacity-40" />
+                                </div>
+                              </th>
+                            ))}
+                            <th className="px-3.5 py-2.5 text-right">
+                              Actions <span className="text-[10px] font-normal opacity-60">(double-click row to edit)</span>
+                            </th>
                           </tr>
-                        ) : (
-                          filteredRecords.map((rec, idx) => (
-                            <tr key={idx} className="hover:bg-elevated/40">
-                              {activeTable.schema.columns.map((col) => {
-                                const val = rec[col.name];
-                                const display =
-                                  val === null || val === undefined
-                                    ? "null"
-                                    : typeof val === "object"
-                                      ? JSON.stringify(val)
-                                      : String(val);
-                                return (
-                                  <td
-                                    key={col.name}
-                                    className="px-3.5 py-2.5 font-mono max-w-[220px] truncate"
-                                    title={display}
-                                  >
-                                    {val === null || val === undefined ? (
-                                      <span className="text-textSecondary italic">null</span>
-                                    ) : (
-                                      display
-                                    )}
-                                  </td>
-                                );
-                              })}
-                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-2.5">
-                                <button
-                                  onClick={() => {
-                                    setEditingRecord(rec);
-                                    const editable = { ...rec };
-                                    delete editable._created_at;
-                                    delete editable._updated_at;
-                                    delete editable._version;
-                                    setEditPatchJson(JSON.stringify(editable, null, 2));
-                                  }}
-                                  className="text-accent hover:underline"
-                                >
-                                  Inspect / Edit
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteRecord(rec)}
-                                  className="text-danger hover:underline"
-                                >
-                                  Delete
-                                </button>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {filteredRecords.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={activeTable.schema.columns.length + 1}
+                                className="px-4 py-10 text-center text-textSecondary"
+                              >
+                                No records found. Click &quot;Insert Row&quot; to add data.
                               </td>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                          ) : (
+                            filteredRecords.map((rec, idx) => {
+                              const pk = activeTable.schema.primaryKey;
+                              const rowKey = String(rec[pk] ?? idx);
+                              const isEditingRow = inlineRowKey === rowKey;
+
+                              return (
+                                <tr
+                                  key={rowKey}
+                                  onDoubleClick={() => {
+                                    if (!isEditingRow) startInlineEdit(rec);
+                                  }}
+                                  className={`transition-colors ${
+                                    isEditingRow ? "bg-[var(--accent-soft)]" : "hover:bg-elevated/40"
+                                  }`}
+                                >
+                                  {activeTable.schema.columns.map((col) => {
+                                    const val = rec[col.name];
+                                    const isPk = col.name === pk;
+
+                                    if (isEditingRow && !isPk) {
+                                      const draftVal = inlineDraft[col.name];
+                                      if (col.type === "boolean") {
+                                        return (
+                                          <td key={col.name} className="px-3 py-2">
+                                            <input
+                                              type="checkbox"
+                                              checked={Boolean(draftVal)}
+                                              onChange={(e) =>
+                                                setInlineDraft((d) => ({
+                                                  ...d,
+                                                  [col.name]: e.target.checked,
+                                                }))
+                                              }
+                                              className="w-4 h-4 accent-[var(--accent)]"
+                                            />
+                                          </td>
+                                        );
+                                      }
+                                      return (
+                                        <td key={col.name} className="px-2 py-1.5">
+                                          <input
+                                            type={
+                                              col.type === "integer" || col.type === "float"
+                                                ? "number"
+                                                : "text"
+                                            }
+                                            value={
+                                              draftVal === null || draftVal === undefined
+                                                ? ""
+                                                : typeof draftVal === "object"
+                                                  ? JSON.stringify(draftVal)
+                                                  : String(draftVal)
+                                            }
+                                            onChange={(e) =>
+                                              setInlineDraft((d) => ({
+                                                ...d,
+                                                [col.name]: e.target.value,
+                                              }))
+                                            }
+                                            onKeyDown={(e) => {
+                                              if (e.key === "Enter") saveInlineEdit(rec);
+                                              if (e.key === "Escape") cancelInlineEdit();
+                                            }}
+                                            className="w-full min-w-[100px] px-2 py-1 rounded-lg border border-accent bg-surface text-xs font-mono focus:outline-none"
+                                          />
+                                        </td>
+                                      );
+                                    }
+
+                                    const display =
+                                      val === null || val === undefined
+                                        ? "null"
+                                        : typeof val === "object"
+                                          ? JSON.stringify(val)
+                                          : String(val);
+                                    return (
+                                      <td
+                                        key={col.name}
+                                        className="px-3.5 py-2.5 font-mono max-w-[220px] truncate"
+                                        title={display}
+                                      >
+                                        {val === null || val === undefined ? (
+                                          <span className="text-textSecondary italic">null</span>
+                                        ) : (
+                                          display
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-2">
+                                    {isEditingRow ? (
+                                      <>
+                                        <button
+                                          onClick={() => saveInlineEdit(rec)}
+                                          disabled={Boolean(syncLabel)}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-success text-white text-[11px] font-semibold hover:opacity-90"
+                                        >
+                                          {syncLabel ? (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          ) : (
+                                            <Check className="w-3 h-3" />
+                                          )}
+                                          Save
+                                        </button>
+                                        <button
+                                          onClick={cancelInlineEdit}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-border text-[11px] hover:bg-elevated"
+                                        >
+                                          <X className="w-3 h-3" /> Cancel
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <button
+                                          onClick={() => startInlineEdit(rec)}
+                                          className="text-accent font-medium hover:underline"
+                                        >
+                                          Edit
+                                        </button>
+                                        <button
+                                          onClick={() => {
+                                            setEditingRecord(rec);
+                                            const editable = { ...rec };
+                                            delete editable._created_at;
+                                            delete editable._updated_at;
+                                            delete editable._version;
+                                            setEditPatchJson(JSON.stringify(editable, null, 2));
+                                          }}
+                                          className="text-textSecondary hover:text-textPrimary hover:underline"
+                                        >
+                                          JSON
+                                        </button>
+                                        <button
+                                          onClick={() => handleDeleteRecord(rec)}
+                                          className="text-danger hover:underline"
+                                        >
+                                          Delete
+                                        </button>
+                                      </>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    )}
                   </div>
 
                   {total > pageSize && (
@@ -706,14 +915,14 @@ export default function DatabaseExplorerPage() {
                         <button
                           disabled={page === 0}
                           onClick={() => setPage((p) => Math.max(0, p - 1))}
-                          className="px-3 py-1 rounded-lg border border-border disabled:opacity-40"
+                          className="px-3.5 py-1 rounded-full border border-border disabled:opacity-40"
                         >
                           Previous
                         </button>
                         <button
                           disabled={(page + 1) * pageSize >= total}
                           onClick={() => setPage((p) => p + 1)}
-                          className="px-3 py-1 rounded-lg border border-border disabled:opacity-40"
+                          className="px-3.5 py-1 rounded-full border border-border disabled:opacity-40"
                         >
                           Next
                         </button>
@@ -723,8 +932,8 @@ export default function DatabaseExplorerPage() {
                 </>
               ) : (
                 /* Schema & Manifest Tab */
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+                <div className="space-y-4 animate-fade-up">
+                  <div className="rounded-[14px] border border-border bg-surface overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-border bg-elevated/60 text-textSecondary">
                         <tr>
@@ -763,12 +972,12 @@ export default function DatabaseExplorerPage() {
                     </table>
                   </div>
 
-                  <div className="p-4 rounded-xl border border-border bg-surface text-xs space-y-2">
+                  <div className="p-4 rounded-[14px] border border-border bg-surface text-xs space-y-2">
                     <div className="font-semibold">Drive Storage Manifest</div>
                     <div className="grid sm:grid-cols-3 gap-3 text-textSecondary font-mono">
                       <div>Schema v{activeTable.schema.version}</div>
                       <div>Manifest v{activeTable.manifest.currentVersion}</div>
-                      <div>Pages: {activeTable.manifest.pages.length}</div>
+                      <div>Active Pages: {activeTable.manifest.pages.length}</div>
                     </div>
                   </div>
                 </div>
@@ -780,10 +989,10 @@ export default function DatabaseExplorerPage() {
 
       {/* Add Column Modal */}
       {showAddColumn && activeTable && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleAddColumn}
-            className="w-full max-w-md rounded-xl border border-border bg-surface p-6 space-y-4"
+            className="w-full max-w-md rounded-[18px] border border-border bg-surface p-6 space-y-4 animate-fade-up"
           >
             <h3 className="text-base font-semibold">
               Add Column to <span className="font-mono">{activeTable.schema.name}</span>
@@ -797,7 +1006,7 @@ export default function DatabaseExplorerPage() {
                 value={addColDef.name}
                 onChange={(e) => setAddColDef((c) => ({ ...c, name: e.target.value }))}
                 placeholder="role"
-                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs font-mono"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-elevated/50 text-xs font-mono"
               />
             </div>
             <div>
@@ -807,7 +1016,7 @@ export default function DatabaseExplorerPage() {
                 onChange={(e) =>
                   setAddColDef((c) => ({ ...c, type: e.target.value as ColumnDef["type"] }))
                 }
-                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-elevated/50 text-xs"
               >
                 {COLUMN_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -838,13 +1047,13 @@ export default function DatabaseExplorerPage() {
               <button
                 type="button"
                 onClick={() => setShowAddColumn(false)}
-                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+                className="px-4 py-2 rounded-full border border-border text-xs"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                className="px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold"
               >
                 Add Column
               </button>
@@ -855,10 +1064,10 @@ export default function DatabaseExplorerPage() {
 
       {/* Rename Table Modal */}
       {showRenameTable && activeTable && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleRenameTable}
-            className="w-full max-w-sm rounded-xl border border-border bg-surface p-6 space-y-4"
+            className="w-full max-w-sm rounded-[18px] border border-border bg-surface p-6 space-y-4 animate-fade-up"
           >
             <h3 className="text-base font-semibold">Rename Table</h3>
             <input
@@ -867,19 +1076,19 @@ export default function DatabaseExplorerPage() {
               pattern="^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"
               value={renameTableTo}
               onChange={(e) => setRenameTableTo(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs font-mono"
+              className="w-full px-3 py-2 rounded-lg border border-border bg-elevated/50 text-xs font-mono"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowRenameTable(false)}
-                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+                className="px-4 py-2 rounded-full border border-border text-xs"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                className="px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold"
               >
                 Rename
               </button>
@@ -890,10 +1099,10 @@ export default function DatabaseExplorerPage() {
 
       {/* Create Table Modal */}
       {showCreateTable && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateTable}
-            className="w-full max-w-lg rounded-xl border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg rounded-[18px] border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-fade-up"
           >
             <h3 className="text-base font-semibold">Create Database Table</h3>
             <div>
@@ -907,7 +1116,7 @@ export default function DatabaseExplorerPage() {
                 value={newTableName}
                 onChange={(e) => setNewTableName(e.target.value)}
                 placeholder="users"
-                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-sm font-mono"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-elevated/50 text-sm font-mono"
               />
             </div>
 
@@ -924,7 +1133,7 @@ export default function DatabaseExplorerPage() {
                       { name: "", type: "string", nullable: true, unique: false },
                     ])
                   }
-                  className="text-xs text-accent hover:underline"
+                  className="text-xs text-accent font-semibold hover:underline"
                 >
                   + Add Column
                 </button>
@@ -941,7 +1150,7 @@ export default function DatabaseExplorerPage() {
                         cols.map((c, i) => (i === idx ? { ...c, name: e.target.value } : c))
                       )
                     }
-                    className="col-span-5 px-2.5 py-1.5 rounded border border-border bg-bg text-xs font-mono"
+                    className="col-span-5 px-2.5 py-1.5 rounded-lg border border-border bg-elevated/50 text-xs font-mono"
                   />
                   <select
                     value={col.type}
@@ -952,7 +1161,7 @@ export default function DatabaseExplorerPage() {
                         )
                       )
                     }
-                    className="col-span-4 px-2 py-1.5 rounded border border-border bg-bg text-xs"
+                    className="col-span-4 px-2 py-1.5 rounded-lg border border-border bg-elevated/50 text-xs"
                   >
                     {COLUMN_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -991,13 +1200,13 @@ export default function DatabaseExplorerPage() {
               <button
                 type="button"
                 onClick={() => setShowCreateTable(false)}
-                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+                className="px-4 py-2 rounded-full border border-border text-xs"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                className="px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold"
               >
                 Create Table
               </button>
@@ -1008,10 +1217,10 @@ export default function DatabaseExplorerPage() {
 
       {/* Insert Record Modal */}
       {showInsert && activeTable && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleInsertRecord}
-            className="w-full max-w-md rounded-xl border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-md rounded-[18px] border border-border bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-fade-up"
           >
             <h3 className="text-base font-semibold">
               Insert into <span className="font-mono">{activeTable.schema.name}</span>
@@ -1032,7 +1241,7 @@ export default function DatabaseExplorerPage() {
                       ? "Auto-generated UUID if blank"
                       : col.type
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-elevated/50 text-xs font-mono"
                 />
               </div>
             ))}
@@ -1040,13 +1249,13 @@ export default function DatabaseExplorerPage() {
               <button
                 type="button"
                 onClick={() => setShowInsert(false)}
-                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+                className="px-4 py-2 rounded-full border border-border text-xs"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                className="px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold"
               >
                 Insert
               </button>
@@ -1055,27 +1264,27 @@ export default function DatabaseExplorerPage() {
         </div>
       )}
 
-      {/* Edit Record Modal */}
+      {/* Edit Record JSON Modal */}
       {editingRecord && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-xl border border-border bg-surface p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-[18px] border border-border bg-surface p-6 space-y-4 animate-fade-up">
             <h3 className="text-base font-semibold">Inspect & Edit Record (JSON)</h3>
             <textarea
               rows={12}
               value={editPatchJson}
               onChange={(e) => setEditPatchJson(e.target.value)}
-              className="w-full p-3 rounded-lg border border-border bg-bg text-xs font-mono"
+              className="w-full p-3 rounded-lg border border-border bg-elevated/50 text-xs font-mono"
             />
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setEditingRecord(null)}
-                className="px-3.5 py-2 rounded-lg border border-border text-xs"
+                className="px-4 py-2 rounded-full border border-border text-xs"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSaveEdit}
-                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+                className="px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold"
               >
                 Save Changes
               </button>

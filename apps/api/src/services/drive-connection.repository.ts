@@ -8,6 +8,8 @@ export interface GoogleConnectionRecord {
   developer_id: string;
   google_account_id: string | null;
   google_email: string;
+  google_name: string | null;
+  google_avatar_url: string | null;
   encrypted_refresh_token: string;
   scope: string;
   status: GoogleConnectionStatus;
@@ -22,8 +24,9 @@ export class DriveConnectionRepository {
 
   async findByDeveloperId(developerId: string): Promise<GoogleConnectionRecord | null> {
     const res = await this.db.query<GoogleConnectionRecord>(
-      `SELECT id, developer_id, google_account_id, google_email, encrypted_refresh_token,
-              scope, status, root_folder_id, last_verified_at, created_at, updated_at
+      `SELECT id, developer_id, google_account_id, google_email, google_name, google_avatar_url,
+              encrypted_refresh_token, scope, status, root_folder_id, last_verified_at,
+              created_at, updated_at
        FROM google_connections WHERE developer_id = $1`,
       [developerId]
     );
@@ -34,6 +37,8 @@ export class DriveConnectionRepository {
     developerId: string;
     googleAccountId: string | null;
     googleEmail: string;
+    googleName?: string | null;
+    googleAvatarUrl?: string | null;
     encryptedRefreshToken: string;
     scope: string;
     rootFolderId: string | null;
@@ -44,16 +49,20 @@ export class DriveConnectionRepository {
         `UPDATE google_connections
          SET google_account_id = $1,
              google_email = $2,
-             encrypted_refresh_token = $3,
-             scope = $4,
+             google_name = COALESCE($3, google_name),
+             google_avatar_url = COALESCE($4, google_avatar_url),
+             encrypted_refresh_token = $5,
+             scope = $6,
              status = 'connected',
-             root_folder_id = COALESCE($5, root_folder_id),
+             root_folder_id = COALESCE($7, root_folder_id),
              last_verified_at = NOW(),
              updated_at = NOW()
-         WHERE developer_id = $6`,
+         WHERE developer_id = $8`,
         [
           input.googleAccountId,
           input.googleEmail,
+          input.googleName ?? null,
+          input.googleAvatarUrl ?? null,
           input.encryptedRefreshToken,
           input.scope,
           input.rootFolderId,
@@ -65,14 +74,16 @@ export class DriveConnectionRepository {
 
     await this.db.query(
       `INSERT INTO google_connections (
-         id, developer_id, google_account_id, google_email, encrypted_refresh_token,
-         scope, status, root_folder_id, last_verified_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, 'connected', $7, NOW())`,
+         id, developer_id, google_account_id, google_email, google_name, google_avatar_url,
+         encrypted_refresh_token, scope, status, root_folder_id, last_verified_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'connected', $9, NOW())`,
       [
         crypto.randomUUID(),
         input.developerId,
         input.googleAccountId,
         input.googleEmail,
+        input.googleName ?? null,
+        input.googleAvatarUrl ?? null,
         input.encryptedRefreshToken,
         input.scope,
         input.rootFolderId,

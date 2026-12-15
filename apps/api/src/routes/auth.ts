@@ -93,12 +93,31 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   app.get("/api/v1/auth/me", async (request) => {
     const dev = await requireDeveloper(ctx, request);
-    const wsRes = await ctx.db.query<{ id: string; name: string; created_at: string }>(
-      `SELECT id, name, created_at FROM workspaces WHERE owner_id = $1 ORDER BY created_at ASC`,
-      [dev.id]
-    );
+    const [wsRes, googleRes] = await Promise.all([
+      ctx.db.query<{ id: string; name: string; created_at: string }>(
+        `SELECT id, name, created_at FROM workspaces WHERE owner_id = $1 ORDER BY created_at ASC`,
+        [dev.id]
+      ),
+      ctx.db.query<{
+        google_email: string;
+        google_name: string | null;
+        google_avatar_url: string | null;
+        status: string;
+      }>(
+        `SELECT google_email, google_name, google_avatar_url, status
+         FROM google_connections WHERE developer_id = $1`,
+        [dev.id]
+      ),
+    ]);
+    const gConn = googleRes.rows[0];
     return ok({
-      developer: { id: dev.id, email: dev.email, name: dev.name },
+      developer: {
+        id: dev.id,
+        email: dev.email,
+        name: dev.name,
+        avatarUrl: gConn?.status === "connected" ? gConn.google_avatar_url : null,
+        googleEmail: gConn?.status === "connected" ? gConn.google_email : null,
+      },
       workspaces: wsRes.rows,
     });
   });

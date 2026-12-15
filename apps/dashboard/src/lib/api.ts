@@ -57,6 +57,8 @@ export interface DeveloperProfile {
   id: string;
   email: string;
   name: string;
+  avatarUrl?: string | null;
+  googleEmail?: string | null;
 }
 
 export interface Workspace {
@@ -138,6 +140,8 @@ export interface GoogleStatus {
   connected: boolean;
   status: string;
   googleEmail: string | null;
+  googleName?: string | null;
+  googleAvatarUrl?: string | null;
   scope: string | null;
   rootFolderId?: string | null;
   lastVerifiedAt: string | null;
