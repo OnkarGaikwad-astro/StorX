@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, HardDrive, Loader2, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
-import { AppShell, DriveSyncBar, StatusBadge } from "@/components/Shell";
+import { AppShell, DriveSyncBar, LoadingSkeleton, StatusBadge } from "@/components/Shell";
 import { apiFetch, getAuthToken, GoogleStatus } from "@/lib/api";
 
 export default function IntegrationsPage() {
@@ -157,7 +157,7 @@ export default function IntegrationsPage() {
           </div>
 
           {loading ? (
-            <div className="text-xs text-textSecondary py-4">Checking connection status...</div>
+            <LoadingSkeleton rows={3} />
           ) : status?.connected ? (
             <div className="space-y-4 border-t border-border pt-4">
               <div className="grid sm:grid-cols-2 gap-3 text-xs">

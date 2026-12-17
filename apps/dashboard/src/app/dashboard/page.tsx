@@ -23,7 +23,7 @@ import {
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { AppShell, CodeBlock, CountUp, EmptyState, SpotlightCard, StatusBadge, SyncPill } from "@/components/Shell";
+import { AppShell, CodeBlock, CountUp, EmptyState, LoadingSkeleton, SpotlightCard, StatusBadge, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, GoogleStatus, Project } from "@/lib/api";
 
 const PIPELINE_NODES = [
@@ -329,7 +329,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
             </div>
 
             {loading ? (
-              <div className="py-10 text-center text-xs text-textSecondary">Loading projects...</div>
+              <LoadingSkeleton rows={3} />
             ) : projects.length === 0 ? (
               <EmptyState
                 icon={FolderGit2}

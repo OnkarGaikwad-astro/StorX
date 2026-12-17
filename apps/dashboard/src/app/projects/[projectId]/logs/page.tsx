@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
-import { AppShell, StatusBadge } from "@/components/Shell";
+import { AppShell, LoadingSkeleton, StatusBadge } from "@/components/Shell";
 import { apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 interface ActivityEntry {
@@ -91,6 +91,9 @@ export default function ProjectLogsPage() {
         </div>
 
         <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+          {refreshing && logs.length === 0 ? (
+            <LoadingSkeleton rows={4} />
+          ) : (
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border bg-elevated/60 text-textSecondary">
               <tr>
@@ -130,6 +133,7 @@ export default function ProjectLogsPage() {
               )}
             </tbody>
           </table>
+          )}
         </div>
       </div>
     </AppShell>

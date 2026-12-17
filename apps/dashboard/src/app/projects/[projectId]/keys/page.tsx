@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, Check, Copy, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { AppShell, DriveSyncBar, StatusBadge } from "@/components/Shell";
+import { AppShell, DriveSyncBar, LoadingSkeleton, StatusBadge } from "@/components/Shell";
 import { ApiKeyInfo, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 export default function ApiKeysPage() {
@@ -21,6 +21,7 @@ export default function ApiKeysPage() {
   const [type, setType] = useState<"public" | "secret">("public");
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [loadingKeys, setLoadingKeys] = useState(() => !getCached(`/api/v1/projects/${projectId}/keys`));
   const [creating, setCreating] = useState(false);
   const [busyKeyAction, setBusyKeyAction] = useState<string | null>(null);
   const [executingLabel, setExecutingLabel] = useState<string | null>(null);
@@ -36,6 +37,8 @@ export default function ApiKeysPage() {
       setKeys(list);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load keys");
+    } finally {
+      setLoadingKeys(false);
     }
   }, [projectId]);
 
@@ -191,6 +194,9 @@ export default function ApiKeysPage() {
         </form>
 
         <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+          {loadingKeys && keys.length === 0 ? (
+            <LoadingSkeleton rows={3} />
+          ) : (
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border bg-elevated/60 text-textSecondary">
               <tr>
@@ -256,6 +262,7 @@ export default function ApiKeysPage() {
               )}
             </tbody>
           </table>
+          )}
         </div>
       </div>
     </AppShell>

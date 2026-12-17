@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FolderGit2, Loader2, Plus, Trash2 } from "lucide-react";
-import { AppShell, DriveSyncBar, EmptyState, SpotlightCard, StatusBadge } from "@/components/Shell";
+import { AppShell, DriveSyncBar, EmptyState, SpotlightCard, StatusBadge, StorXLoader } from "@/components/Shell";
 import { apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 export default function ProjectsPage() {
@@ -159,8 +159,8 @@ export default function ProjectsPage() {
       )}
 
       {loading ? (
-        <div className="p-8 rounded-xl border border-border bg-surface text-xs text-textSecondary">
-          Loading projects...
+        <div className="rounded-xl border border-border bg-surface">
+          <StorXLoader label="Loading your projects..." />
         </div>
       ) : projects.length === 0 ? (
         <EmptyState

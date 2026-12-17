@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Activity, Check, Copy, Database, Edit3, HardDrive, KeyRound, Layers, Loader2 } from "lucide-react";
-import { AppShell, CodeBlock, CountUp, DriveSyncBar, SpotlightCard, StatusBadge, SyncPill } from "@/components/Shell";
+import { AppShell, CodeBlock, CountUp, DriveSyncBar, PageSkeleton, SpotlightCard, StatusBadge, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 interface UsageStats {
@@ -117,7 +117,9 @@ const { data, error } = await storx.from("users").select("*").limit(10);`;
         </div>
       )}
 
-      {project && (
+      {!project ? (
+        <PageSkeleton label="Loading project overview from StorX..." />
+      ) : (
         <div className="space-y-5">
           {/* Smart_Spend Style Top Project Banner */}
           <div className="p-4 rounded-[18px] bg-surface border border-border flex flex-wrap items-center justify-between gap-4">

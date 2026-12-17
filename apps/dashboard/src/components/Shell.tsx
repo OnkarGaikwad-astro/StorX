@@ -37,28 +37,69 @@ import { useTheme } from "./ThemeProvider";
 
 export function StorXLoader({ label = "Loading from Google Drive..." }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center py-12 px-4 gap-3 animate-fade-up">
-      <div className="relative w-12 h-12 flex items-center justify-center">
-        <svg className="w-12 h-12 animate-spin" viewBox="0 0 48 48" fill="none">
-          <circle
-            cx="24"
-            cy="24"
-            r="20"
-            stroke="var(--border)"
-            strokeWidth="3.5"
-          />
+    <div className="flex flex-col items-center justify-center py-12 px-4 gap-3.5 animate-fade-up">
+      <div className="relative w-16 h-16 flex items-center justify-center">
+        <svg className="w-16 h-16 animate-spin" style={{ animationDuration: "1.4s" }} viewBox="0 0 64 64" fill="none">
+          <circle cx="32" cy="32" r="27" stroke="var(--border)" strokeWidth="3" />
           <path
-            d="M24 4a20 20 0 0 1 20 20"
+            d="M32 5a27 27 0 0 1 27 27"
             stroke="var(--accent)"
             strokeWidth="3.5"
             strokeLinecap="round"
           />
         </svg>
-        <div className="absolute w-5 h-5 flex items-center justify-center animate-pulse">
-          <img src="/logo.svg" alt="StorX" className="w-5 h-5" />
+        <svg
+          className="absolute w-11 h-11 animate-spin"
+          style={{ animationDuration: "2.1s", animationDirection: "reverse" }}
+          viewBox="0 0 48 48"
+          fill="none"
+        >
+          <path
+            d="M24 4a20 20 0 0 0-20 20"
+            stroke="var(--secondary)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+        </svg>
+        <div className="absolute w-6 h-6 flex items-center justify-center animate-pulse">
+          <img src="/logo.svg" alt="StorX" className="w-6 h-6 rounded-md" />
         </div>
       </div>
-      <span className="text-xs font-medium text-textSecondary">{label}</span>
+      <span className="text-xs font-medium text-textSecondary tracking-tight">{label}</span>
+    </div>
+  );
+}
+
+export function PageSkeleton({ label = "Loading workspace..." }: { label?: string }) {
+  return (
+    <div className="space-y-5 animate-fade-up">
+      <div className="p-5 rounded-[18px] border border-border bg-surface flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 flex-1">
+          <div className="w-11 h-11 rounded-[12px] skeleton-shimmer shrink-0" />
+          <div className="space-y-2 flex-1 max-w-xs">
+            <div className="h-4 w-40 rounded-md skeleton-shimmer" />
+            <div className="h-3 w-56 rounded-md skeleton-shimmer" />
+          </div>
+        </div>
+        <div className="h-8 w-28 rounded-full skeleton-shimmer hidden sm:block" />
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="p-4 rounded-[14px] border border-border bg-surface space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="h-3 w-20 rounded skeleton-shimmer" />
+              <div className="w-8 h-8 rounded-[10px] skeleton-shimmer" />
+            </div>
+            <div className="h-7 w-16 rounded-md skeleton-shimmer" />
+            <div className="h-2.5 w-24 rounded skeleton-shimmer" />
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-[14px] border border-border bg-surface">
+        <StorXLoader label={label} />
+      </div>
     </div>
   );
 }
