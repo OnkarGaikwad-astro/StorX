@@ -47,16 +47,13 @@ export default function ApiKeysPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (
-      type === "secret" &&
-      !confirm("Secret keys bypass client restrictions and must NEVER be exposed in browser code. Generate secret key?")
-    ) {
-      return;
-    }
+    const resolvedName =
+      name.trim() ||
+      (type === "public" ? `client-key-${keys.length + 1}` : `server-key-${keys.length + 1}`);
     try {
       const created = await apiFetch<{ key: string }>(`/api/v1/projects/${projectId}/keys`, {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), type }),
+        body: JSON.stringify({ name: resolvedName, type }),
       });
       setRevealedKey(created.key);
       setName("");
@@ -129,36 +126,44 @@ export default function ApiKeysPage() {
 
         <form
           onSubmit={handleCreate}
-          className="p-5 rounded-xl border border-border bg-surface grid sm:grid-cols-4 gap-4 items-end"
+          className="p-5 rounded-xl border border-border bg-surface space-y-3"
         >
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-medium text-textSecondary mb-1.5">Key Name</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="web-client-key"
-              className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-textSecondary mb-1.5">Type</label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value as "public" | "secret")}
-              className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs"
+          <div className="grid sm:grid-cols-4 gap-4 items-end">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-textSecondary mb-1.5">
+                Key Name <span className="font-normal opacity-75">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={type === "public" ? "e.g. web-client, mobile-app" : "e.g. backend-server, cli-script"}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-textSecondary mb-1.5">Key Scope</label>
+              <select
+                value={type}
+                onChange={(e) => setType(e.target.value as "public" | "secret")}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-bg text-xs"
+              >
+                <option value="public">Public Client (pk_live_)</option>
+                <option value="secret">Secret Server (sk_live_)</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
             >
-              <option value="public">Public (pk_live_)</option>
-              <option value="secret">Secret (sk_live_)</option>
-            </select>
+              <Plus className="w-3.5 h-3.5" /> Generate Key
+            </button>
           </div>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
-          >
-            <Plus className="w-3.5 h-3.5" /> Generate Key
-          </button>
+          <p className="text-[11px] text-textSecondary">
+            {type === "public"
+              ? "Public keys (pk_live_) are safe for frontend/mobile apps and restrict admin/schema operations."
+              : "Secret keys (sk_live_) grant full backend access without needing a web client key. Keep them server-side only."}
+          </p>
         </form>
 
         <div className="rounded-xl border border-border bg-surface overflow-x-auto">

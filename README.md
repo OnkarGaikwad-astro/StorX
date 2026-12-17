@@ -1,48 +1,200 @@
-<p align="center">
-  <img src="apps/dashboard/public/logo.svg" alt="StorX Logo" width="88" height="88" />
-</p>
+<div align="center">
 
-<h1 align="center">StorX</h1>
+<img src="apps/dashboard/public/logo.svg" alt="StorX Logo" width="96" height="96" />
 
-<p align="center">
-  <strong>Your Drive. Your Data. Your Backend.</strong><br/>
-  A Google Drive-powered Backend-as-a-Service (BaaS) platform with a page-based document database engine, WAL recovery, object storage, REST API, TypeScript SDK, and developer console.<br/>
-  Live Console: <a href="https://storx-gamma.vercel.app">https://storx-gamma.vercel.app</a> • API: <a href="https://storx-api.vercel.app">https://storx-api.vercel.app</a>
-</p>
+# StorX
+
+**Your Drive. Your Data. Your Backend.**
+
+*A Google Drive-powered Backend-as-a-Service (BaaS) platform featuring a custom page-based document database engine, write-ahead log (WAL) recovery, object storage, REST API, TypeScript &amp; Flutter SDKs, and a Next.js developer console.*
+
+[![Live Console](https://img.shields.io/badge/Live_Console-storx--gamma.vercel.app-0F172A?style=for-the-badge&logo=vercel&logoColor=white)](https://storx-gamma.vercel.app)
+[![Live API](https://img.shields.io/badge/Live_API-storx--api.vercel.app-2563EB?style=for-the-badge&logo=fastapi&logoColor=white)](https://storx-api.vercel.app/api/v1/openapi.json)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-15.5-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+![Fastify](https://img.shields.io/badge/Fastify-5-000000?style=flat-square&logo=fastify&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Control_Plane-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-L2_Cache_%26_Leases-DC382D?style=flat-square&logo=redis&logoColor=white)
+![Google Drive](https://img.shields.io/badge/Google_Drive-API_v3-4285F4?style=flat-square&logo=googledrive&logoColor=white)
+![Dart / Flutter](https://img.shields.io/badge/Flutter_SDK-storx__flutter-02569B?style=flat-square&logo=flutter&logoColor=white)
+
+[Architecture](#system-architecture) • [Engineering Highlights](#engineering-highlights) • [Benchmarks](#performance-benchmarks) • [SDKs](#sdk-ecosystem) • [Quick Start](#quick-start) • [Docs](#documentation)
+
+</div>
 
 ---
 
-## Overview
+## Why StorX?
 
-StorX lets developers connect their own Google Drive account and use it as the persistent storage foundation for their application backends—retaining full ownership and visibility of their data without provisioning external managed databases or object buckets.
+Traditional BaaS platforms lock application data inside vendor-managed databases and object buckets. **StorX** flips that model: developers authenticate once with **Google OAuth 2.0**, and StorX turns their own **Google Drive** into the persistent storage layer for structured tables and files—while handling querying, indexing, two-tier caching, concurrency, and crash recovery in a modular TypeScript backend.
 
-### Two-Plane Architecture
+> **Key Architectural Principle:** Google Drive is a file-storage API, not a transactional database. StorX never tries to mount Drive as PostgreSQL; instead, it implements a dedicated **page-based document database engine** with manifest versioning, write leases, and WAL journals designed specifically around Drive's persistence model.
 
-- **Control Plane (`apps/api` + PostgreSQL)**: Developer accounts, sessions, workspaces, project metadata, AES-256-GCM encrypted Google OAuth refresh tokens, SHA-256 hashed API keys, and activity logs.
-- **Data Plane (`packages/*`)**: Page-based document database engine, query engine, primary & unique indexes, write-ahead log (WAL) transaction coordinator, and object storage engine—all persisting directly to the developer's connected Google Drive.
+---
+
+## System Architecture
+
+StorX separates **Control Plane** metadata from **Data Plane** application storage across a clean modular monorepo:
+
+```mermaid
+flowchart LR
+    Client["Developer App / Next.js Console"] -->|"REST / @storx/sdk / storx_flutter"| Gateway["Fastify API Gateway\n(JWT + pk_live_ / sk_live_)"]
+
+    subgraph ControlPlane ["Control Plane (PostgreSQL / PGlite)"]
+        Meta["Users, Projects, API Keys\nAES-256-GCM OAuth Tokens\nActivity & Usage Logs"]
+    end
+
+    subgraph DataPlane ["Data Plane (packages/*)"]
+        Query["Query Engine\n(Filter, Sort, Range, Index Lookup)"]
+        Cache["2-Tier Version-Aware Cache\nL1 Bounded LRU + L2 Redis"]
+        Tx["Transaction Manager\n(Write Lease + WAL Journal)"]
+        Storage["Storage Engine\n(Buckets, Multipart, Signed URLs)"]
+        Adapter["Google Drive Adapter\n(API v3, Backoff + Jitter, Idempotent IDs)"]
+    end
+
+    Drive[("Developer's Google Drive\nStorX/projects/project_<id>/")]
+
+    Gateway --> ControlPlane
+    Gateway --> Query
+    Gateway --> Storage
+    Query --> Cache
+    Query --> Tx
+    Storage --> Adapter
+    Tx --> Adapter
+    Adapter -->|"drive.file scope"| Drive
+```
+
+### Google Drive Storage Layout
+
+Every project is provisioned idempotently inside the developer's Drive using tracked Drive file IDs:
 
 ```text
-Developer App / Dashboard
-  -> @storx/sdk (or REST /api/v1)
-  -> Fastify API Gateway (JWT or pk_live_ / sk_live_ API Key)
-  -> Database / Query / Storage Engine
-  -> Transaction Manager (Write Lease + WAL Journal)
-  -> Google Drive Adapter (Drive API v3, drive.file scope)
-  -> Developer's Google Drive (StorX/projects/project_<id>/...)
+Google Drive/
+└── StorX/
+    └── projects/
+        └── project_<project_id>/
+            ├── database/
+            │   ├── catalog.json
+            │   ├── journal/               # Write-Ahead Log & commit records
+            │   └── tables/
+            │       └── <table_name>/
+            │           ├── schema.json    # Typed columns & constraints
+            │           ├── manifest.json  # Versioned page map & Drive file IDs
+            │           ├── pages/         # Batched immutable/replaced JSON pages
+            │           └── indexes/       # Rebuildable primary & unique indexes
+            ├── storage/
+            │   └── <bucket_name>/         # Uploaded files & bucket metadata
+            └── system/
+                ├── config.json
+                └── metadata.json
 ```
 
 ---
 
-## Features
+## Engineering Highlights
 
-- **Centralized Google Drive OAuth 2.0 (PKCE + `drive.file`)**: One-click Drive connection for every developer with encrypted refresh tokens, automatic token refresh, connection verification, and multi-user isolation.
-- **Page-Based Document Database Engine**: Typed schemas (`uuid`, `string`, `integer`, `float`, `boolean`, `text`, `timestamp`, `date`, `json`), primary key & unique indexes, batched JSON pages, immutable page versioning, and WAL crash recovery.
-- **Object Storage Engine**: Public and private buckets, drag-and-drop uploads, file previews, MIME/size validation, and HMAC-SHA256 signed download URLs.
-- **Developer Console (`apps/dashboard`)**:
-  - Database Explorer with table creation, **add/remove columns**, rename table, schema inspector, server-side filtering, sorting, pagination, and JSON export.
-  - Storage Explorer with bucket management, file rename, preview, and signed URLs.
-  - Scoped API Key management (`pk_live_` public keys and `sk_live_` secret keys) with rotation and revocation.
-- **TypeScript/JavaScript SDK (`@storx/sdk`)**: Fluent Supabase-inspired query and storage client.
+| Area | What Was Built |
+| :--- | :--- |
+| **Custom Page-Based DB Engine** | Batched JSON page storage (`packages/database-engine`) with typed schemas (`uuid`, `string`, `integer`, `float`, `boolean`, `text`, `timestamp`, `date`, `json`), primary-key & unique-constraint enforcement, and schema evolution (add/remove columns, rename tables). |
+| **WAL & Crash Recovery** | Write-Ahead Log transaction coordinator (`packages/transaction-manager`) with project-level write leases, page checksums, commit records, idempotency keys, and recovery from interrupted writes. |
+| **Two-Tier Caching** | Bounded in-memory L1 LRU cache + Redis L2 shared cache with version-aware keys, cross-instance invalidation after durable commits, and hit/miss instrumentation—eliminating Drive API calls on warm reads. |
+| **Centralized Google OAuth 2.0** | Platform-owned OAuth 2.0 with PKCE, least-privilege `drive.file` scope, CSRF state binding, `AES-256-GCM` encrypted refresh tokens at rest, automatic refresh, and strict per-user Drive isolation. |
+| **Object Storage & Signed URLs** | Public/private buckets (`packages/storage-engine`), multipart streaming uploads, file previews, and `HMAC-SHA256` time-limited signed URLs. |
+| **Multi-Platform SDK Ecosystem** | Strongly-typed `@storx/sdk` (dual ESM + CJS + `.d.ts` for Browser/Next.js/Node) and `storx_flutter` (Dart/Flutter), backed by a live OpenAPI 3.0 spec (`/api/v1/openapi.json`). |
+
+---
+
+## Performance Benchmarks
+
+Measured via `tests/benchmarks/perf.bench.test.ts` (Vitest) using `FileSystemDriveAdapter` to benchmark engine, index, cache, and serialization performance across **1,000**, **10,000**, and **100,000** records:
+
+| Dataset Size | Bulk Insert | Cold PK Read (p50) | Warm PK Read (p50) | Paginated Read (p50) | L1 Cache Hit Ratio | Heap Used |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **1,000 rows** | `12.94 ms` | `1.45 ms` | `0.03 ms` *(0 Drive calls)* | `0.01 ms` *(0 Drive calls)* | `70.86%` | `23.82 MB` |
+| **10,000 rows** | `482.46 ms` | `7.39 ms` | `0.00 ms` *(0 Drive calls)* | `0.01 ms` *(0 Drive calls)* | `63.98%` | `40.25 MB` |
+| **100,000 rows** | `34,254.88 ms` | `85.26 ms` | `0.00 ms` *(0 Drive calls)* | `0.01 ms` *(0 Drive calls)* | `53.25%` | `120.33 MB` |
+
+---
+
+## SDK Ecosystem
+
+### TypeScript / JavaScript (`@storx/sdk`)
+
+```typescript
+import { createClient } from "@storx/sdk";
+
+interface Database {
+  public: {
+    Tables: {
+      notes: {
+        Row: { id: string; title: string; content: string; pinned: boolean };
+        Insert: { id?: string; title: string; content: string; pinned?: boolean };
+        Update: { title?: string; content?: string; pinned?: boolean };
+      };
+    };
+  };
+}
+
+const storx = createClient<Database>({
+  url: "https://storx-api.vercel.app",
+  key: "pk_live_your_public_key",
+  projectId: "your-project-id",
+});
+
+// Insert & Query with autocomplete + type-safe results
+await storx.from("notes").insert({
+  title: "Hello StorX",
+  content: "Persisted directly in Google Drive",
+  pinned: true,
+});
+
+const { data, error } = await storx
+  .from("notes")
+  .select("id, title, pinned")
+  .eq("pinned", true)
+  .ilike("title", "%storx%")
+  .order("title", { ascending: true })
+  .range(0, 9);
+
+// Upload & get public/signed URL
+const { data: file } = await storx.storage
+  .from("avatars")
+  .upload("profile.png", fileOrBuffer, { contentType: "image/png" });
+```
+
+### Flutter / Dart (`storx_flutter`)
+
+```dart
+import 'package:storx_flutter/storx_flutter.dart';
+
+final storx = StorXClient(
+  url: 'https://storx-api.vercel.app',
+  key: 'pk_live_your_public_key',
+  projectId: 'your-project-id',
+);
+
+final res = await storx
+    .from('notes')
+    .select()
+    .eq('pinned', true)
+    .order('title', ascending: true)
+    .limit(10)
+    .execute();
+```
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend Console** | Next.js 15 (App Router), React, TypeScript, Tailwind CSS, Lucide Icons, React Hook Form, Zod |
+| **Backend API** | Node.js 22, TypeScript, Fastify 5, Zod, Pino, `@fastify/multipart`, `@fastify/cors`, `@fastify/rate-limit` |
+| **Control Plane & Cache** | PostgreSQL (Supabase/Neon), PGlite (zero-config local dev), Redis |
+| **Storage & Auth** | Google Drive API v3, Google OAuth 2.0 (PKCE), `scrypt`, `AES-256-GCM`, `HMAC-SHA256`, JWT |
+| **SDKs** | `@storx/sdk` (Dual ESM/CJS + `.d.ts`), `storx_flutter` (Dart 3 / `http`) |
+| **Testing & Tooling** | pnpm workspaces, Vitest, Dart `test`, ESLint, Docker Compose |
 
 ---
 
@@ -51,39 +203,38 @@ Developer App / Dashboard
 ```text
 storx/
 ├── apps/
-│   ├── api/                 # Fastify REST API + PostgreSQL control plane
-│   └── dashboard/           # Next.js App Router developer console
+│   ├── api/                 # Fastify REST API + PostgreSQL control plane + OpenAPI 3.0
+│   └── dashboard/           # Next.js App Router developer console & SDK docs
 ├── packages/
 │   ├── auth-engine/         # scrypt, AES-256-GCM, JWT, API key hashing, signed URLs
-│   ├── config/              # Zod-validated environment loader
+│   ├── config/              # Zod-validated environment configuration
 │   ├── database-engine/     # Catalog, schema, page, manifest, index managers
 │   ├── drive-adapter/       # GoogleDriveAdapter (v3) & FileSystemDriveAdapter
 │   ├── query-engine/        # Structured query execution (filters, sort, pagination)
-│   ├── sdk-js/              # @storx/sdk client
+│   ├── sdk-js/              # @storx/sdk (TypeScript/JavaScript ESM + CJS client)
 │   ├── shared/              # Shared types, error codes, response envelopes
 │   ├── storage-engine/      # Buckets & file management
-│   ├── transaction-manager/ # Write leases, Redis/in-memory cache, WAL recovery
+│   ├── storx_flutter/       # storx_flutter (Dart / Flutter SDK)
+│   ├── transaction-manager/ # Write leases, L1 LRU + L2 Redis cache, WAL recovery
 │   └── validators/          # Zod request schemas
 ├── examples/
 │   └── notes-app/           # Full CRUD Notes example using @storx/sdk
 ├── docs/                    # Architecture, DB engine, API, and Security specs
-└── tests/                   # Unit & end-to-end integration tests
+└── tests/                   # Unit, E2E, SDK integration, and benchmark suites
 ```
 
 ---
 
-## Quick Start (Local Development)
+## Quick Start
 
-### 1. Install dependencies & configure environment
+### 1. Install & configure
 
 ```bash
 pnpm install
 cp .env.example .env
 ```
 
-By default, `.env.example` uses `pglite://./.storx-data/control-plane` and `LOCAL_DRIVE_ROOT=./.storx-data/drive`, so StorX runs locally without requiring Docker.
-
-To enable live **Google Drive** connections, set your platform OAuth credentials in `.env`:
+`.env.example` defaults to `pglite://./.storx-data/control-plane` and `LOCAL_DRIVE_ROOT=./.storx-data/drive`, so StorX runs locally out of the box without Docker. To connect live **Google Drive**, add your Google OAuth credentials in `.env`:
 
 ```env
 GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
@@ -105,69 +256,19 @@ pnpm dev
 ### 3. Run tests
 
 ```bash
+# TypeScript unit, integration, SDK, and benchmark suites
 pnpm test
+
+# Dart / Flutter SDK tests
+cd packages/storx_flutter && dart test
 ```
 
 ---
 
-## SDK Usage (`@storx/sdk`)
+## Deployment
 
-```typescript
-import { createClient } from "@storx/sdk";
-
-const storx = createClient({
-  url: "http://localhost:4000",
-  key: "pk_live_your_public_key",
-});
-
-// Insert
-await storx.from("notes").insert({
-  title: "Hello StorX",
-  content: "Persisted in Google Drive",
-  pinned: true,
-});
-
-// Query
-const { data, error } = await storx
-  .from("notes")
-  .select("*")
-  .eq("pinned", true)
-  .order("_created_at", { ascending: false })
-  .limit(10);
-
-// Storage
-await storx.storage
-  .from("avatars")
-  .upload("profile.png", fileBuffer, { contentType: "image/png" });
-```
-
-Try the included CRUD demo in [`examples/notes-app`](examples/notes-app/README.md).
-
----
-
-## Deploying to Vercel & Cloud
-
-StorX separates its frontend console from its stateful API backend:
-
-### 1. Deploy the Dashboard (`apps/dashboard`) on Vercel
-1. Import the repository in **Vercel**.
-2. Set **Root Directory** to `apps/dashboard` (uses [`apps/dashboard/vercel.json`](apps/dashboard/vercel.json)).
-3. Add environment variable:
-   - `NEXT_PUBLIC_API_URL` = `https://your-storx-api-domain.com`
-4. Deploy.
-
-### 2. Deploy the API (`apps/api`) + PostgreSQL + Redis
-Deploy `apps/api` to a Node.js host (Railway, Render, Fly.io, or Docker via `docker-compose.yml`) with:
-- `NODE_ENV=production`
-- `DATABASE_URL=postgres://...`
-- `REDIS_URL=redis://...`
-- `DASHBOARD_URL=https://storx-gamma.vercel.app`
-- `API_BASE_URL=https://storx-api.vercel.app`
-- `GOOGLE_CLIENT_ID=...`
-- `GOOGLE_CLIENT_SECRET=...`
-- `GOOGLE_REDIRECT_URI=https://storx-api.vercel.app/api/v1/integrations/google/callback` (HTTPS required in production)
-- `TOKEN_ENCRYPTION_KEY=<64-char-hex-key>`
-- `JWT_SECRET=<strong-random-secret>`
+- **Dashboard (`apps/dashboard`)**: Deployed on **Vercel** ([`apps/dashboard/vercel.json`](apps/dashboard/vercel.json)) with `NEXT_PUBLIC_API_URL=https://storx-api.vercel.app`.
+- **API (`apps/api`)**: Deployed on **Vercel** / Node.js with PostgreSQL (`DATABASE_URL`), Redis (`REDIS_URL`), `TOKEN_ENCRYPTION_KEY`, `JWT_SECRET`, and Google OAuth credentials.
 
 ---
 
