@@ -19,12 +19,15 @@ import {
   Menu,
   Moon,
   Plug,
+  Search,
   Settings,
+  Sparkles,
   Sun,
   User,
   X,
 } from "lucide-react";
 import {
+  API_URL,
   apiFetch,
   DeveloperProfile,
   getAuthToken,
@@ -34,6 +37,11 @@ import {
   setAuthToken,
 } from "@/lib/api";
 import { useTheme } from "./ThemeProvider";
+
+export function showToast(message: string, variant: "success" | "info" | "error" = "success") {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("storx-toast", { detail: { message, variant } }));
+}
 
 export function StorXLoader({ label = "Loading from Google Drive..." }: { label?: string }) {
   return (
@@ -149,6 +157,7 @@ export function CodeBlock({ code, language = "ts" }: { code: string; language?: 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(code);
     setCopied(true);
+    showToast("Code snippet copied");
     setTimeout(() => setCopied(false), 1800);
   };
 
@@ -290,6 +299,10 @@ export function AppShell({
   const [profile, setProfile] = useState<DeveloperProfile | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
+  const [cmdIdx, setCmdIdx] = useState(0);
+  const [toasts, setToasts] = useState<Array<{ id: number; message: string; variant: "success" | "info" | "error" }>>([]);
   const navContainerRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
   const [pillStyle, setPillStyle] = useState<{ left: number; width: number; opacity: number }>({
@@ -300,7 +313,38 @@ export function AppShell({
 
   useEffect(() => {
     setPendingHref(null);
+    setCmdOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+        setCmdQuery("");
+        setCmdIdx(0);
+      } else if (e.key === "Escape") {
+        setCmdOpen(false);
+        setSwitcherOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    const onToast = (e: Event) => {
+      const detail = (e as CustomEvent<{ message: string; variant?: "success" | "info" | "error" }>).detail;
+      if (!detail?.message) return;
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev.slice(-2), { id, message: detail.message, variant: detail.variant ?? "success" }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 2800);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("storx-toast", onToast);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("storx-toast", onToast);
+    };
+  }, []);
 
   useEffect(() => {
     if (!getAuthToken()) return;
@@ -473,8 +517,24 @@ export function AppShell({
             })}
           </div>
 
-          {/* Right Controls: Project Switcher Pill, Theme Toggle, Profile Avatar */}
+          {/* Right Controls: Command Palette, Project Switcher Pill, Theme Toggle, Profile Avatar */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCmdOpen(true);
+                setCmdQuery("");
+                setCmdIdx(0);
+              }}
+              className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated/70 border border-border hover:border-accent text-xs text-textSecondary hover:text-textPrimary"
+              title="Open Command Palette (Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5 text-accent" />
+              <span className="hidden lg:inline">Quick Jump</span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface border border-border">
+                ⌘K
+              </kbd>
+            </button>
             {projects.length > 0 && (
               <div className="relative">
                 <button
@@ -669,6 +729,159 @@ export function AppShell({
       <main key={pathname} className="flex-1 max-w-6xl w-full mx-auto px-5 py-6 animate-liquid-page">
         {children}
       </main>
+
+      {/* Command Palette (Ctrl+K / Cmd+K) */}
+      {cmdOpen && (
+        <div
+          onClick={() => setCmdOpen(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-[14vh] px-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-[18px] border border-border bg-modal shadow-2xl overflow-hidden animate-modal-pop"
+          >
+            <div className="flex items-center gap-2.5 px-4 py-3 border-b border-border">
+              <Search className="w-4 h-4 text-accent shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={cmdQuery}
+                onChange={(e) => {
+                  setCmdQuery(e.target.value);
+                  setCmdIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  const items = [
+                    ...globalNav.map((g) => ({ id: g.href, label: g.label, hint: "Navigate", run: () => router.push(g.href) })),
+                    ...(projectId
+                      ? projectNav.map((p) => ({ id: p.href, label: `Project • ${p.label}`, hint: "Current project", run: () => router.push(p.href) }))
+                      : []),
+                    ...projects.map((p) => ({ id: `proj:${p.id}`, label: p.name, hint: "Open project", run: () => router.push(`/projects/${p.id}`) })),
+                    { id: "theme", label: `Switch to ${theme === "dark" ? "Light" : "AMOLED Dark"} Theme`, hint: "Appearance", run: () => toggleTheme() },
+                    {
+                      id: "copy-api",
+                      label: "Copy API Base URL",
+                      hint: API_URL,
+                      run: async () => {
+                        await navigator.clipboard.writeText(API_URL);
+                        showToast("API URL copied to clipboard");
+                      },
+                    },
+                    {
+                      id: "clear-cache",
+                      label: "Clear Local Dashboard Cache",
+                      hint: "Storage",
+                      run: () => {
+                        invalidateApiCache();
+                        showToast("Local dashboard cache cleared", "info");
+                      },
+                    },
+                  ].filter((item) => item.label.toLowerCase().includes(cmdQuery.toLowerCase()));
+
+                  if (e.key === "ArrowDown" && items.length > 0) {
+                    e.preventDefault();
+                    setCmdIdx((i) => (i + 1) % items.length);
+                  } else if (e.key === "ArrowUp" && items.length > 0) {
+                    e.preventDefault();
+                    setCmdIdx((i) => (i - 1 + items.length) % items.length);
+                  } else if (e.key === "Enter" && items[cmdIdx]) {
+                    e.preventDefault();
+                    items[cmdIdx]!.run();
+                    setCmdOpen(false);
+                  }
+                }}
+                placeholder="Jump to a page, project, or action..."
+                className="flex-1 bg-transparent border-none text-sm focus:outline-none"
+              />
+              <kbd className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-elevated border border-border text-textSecondary">
+                ESC
+              </kbd>
+            </div>
+            <div className="max-h-72 overflow-y-auto p-2 space-y-1">
+              {(() => {
+                const items = [
+                  ...globalNav.map((g) => ({ id: g.href, label: g.label, hint: "Navigate", run: () => router.push(g.href) })),
+                  ...(projectId
+                    ? projectNav.map((p) => ({ id: p.href, label: `Project • ${p.label}`, hint: "Current project", run: () => router.push(p.href) }))
+                    : []),
+                  ...projects.map((p) => ({ id: `proj:${p.id}`, label: p.name, hint: "Open project", run: () => router.push(`/projects/${p.id}`) })),
+                  { id: "theme", label: `Switch to ${theme === "dark" ? "Light" : "AMOLED Dark"} Theme`, hint: "Appearance", run: () => toggleTheme() },
+                  {
+                    id: "copy-api",
+                    label: "Copy API Base URL",
+                    hint: API_URL,
+                    run: async () => {
+                      await navigator.clipboard.writeText(API_URL);
+                      showToast("API URL copied to clipboard");
+                    },
+                  },
+                  {
+                    id: "clear-cache",
+                    label: "Clear Local Dashboard Cache",
+                    hint: "Storage",
+                    run: () => {
+                      invalidateApiCache();
+                      showToast("Local dashboard cache cleared", "info");
+                    },
+                  },
+                ].filter((item) => item.label.toLowerCase().includes(cmdQuery.toLowerCase()));
+
+                if (items.length === 0) {
+                  return <div className="py-6 text-center text-xs text-textSecondary">No matching commands.</div>;
+                }
+
+                return items.map((item, i) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseEnter={() => setCmdIdx(i)}
+                    onClick={() => {
+                      item.run();
+                      setCmdOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-xs text-left transition-colors ${
+                      i === cmdIdx
+                        ? "bg-[var(--accent-soft)] text-textPrimary"
+                        : "text-textSecondary hover:bg-elevated/60 hover:text-textPrimary"
+                    }`}
+                  >
+                    <span className="font-medium flex items-center gap-2">
+                      <Sparkles className={`w-3.5 h-3.5 ${i === cmdIdx ? "text-accent" : "opacity-50"}`} />
+                      {item.label}
+                    </span>
+                    <span className="text-[10px] font-mono opacity-75 truncate max-w-[140px]">
+                      {item.hint}
+                    </span>
+                  </button>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Liquid Glass Floating Toast Stack */}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className="pointer-events-auto flex items-center gap-2 px-4 py-2.5 rounded-full border border-border bg-surface/90 backdrop-blur-xl shadow-lg text-xs font-medium text-textPrimary animate-modal-pop"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  t.variant === "error"
+                    ? "bg-danger"
+                    : t.variant === "info"
+                      ? "bg-accent"
+                      : "bg-success"
+                }`}
+              />
+              <span>{t.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
