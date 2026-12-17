@@ -185,19 +185,35 @@ export function CodeBlock({ code, language = "ts" }: { code: string; language?: 
 export function SpotlightCard({
   children,
   className = "",
+  tilt = false,
 }: {
   children: React.ReactNode;
   className?: string;
+  tilt?: boolean;
 }) {
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    e.currentTarget.style.setProperty("--mx", `${x}px`);
+    e.currentTarget.style.setProperty("--my", `${y}px`);
+    if (tilt) {
+      const rx = ((y / rect.height) - 0.5) * -6;
+      const ry = ((x / rect.width) - 0.5) * 6;
+      e.currentTarget.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-4px) scale(1.01)`;
+    }
+  };
+
+  const handleMouseLeave = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (tilt) {
+      e.currentTarget.style.transform = "";
+    }
   };
 
   return (
     <div
       onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
       className={`spotlight-card rounded-[14px] bg-surface border border-border ${className}`}
     >
       <div className="relative z-10">{children}</div>
