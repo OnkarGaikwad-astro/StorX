@@ -132,6 +132,28 @@ export function CodeBlock({ code, language = "ts" }: { code: string; language?: 
   );
 }
 
+export function CountUp({ value, durationMs = 450 }: { value: number; durationMs?: number }) {
+  const [display, setDisplay] = useState(0);
+
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now();
+    const from = 0;
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(from + (value - from) * eased));
+      if (progress < 1) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, durationMs]);
+
+  return <>{display}</>;
+}
+
 export function StatusBadge({
   status,
   label,
@@ -150,7 +172,12 @@ export function StatusBadge({
     <span
       className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${styles}`}
     >
-      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+      <span className="relative flex h-1.5 w-1.5">
+        {status === "success" && (
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-75" />
+        )}
+        <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-current" />
+      </span>
       {label}
     </span>
   );

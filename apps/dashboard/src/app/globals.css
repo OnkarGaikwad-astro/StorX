@@ -6,7 +6,7 @@
   /* Smart_Spend High Contrast Ocean Coast (Light) */
   --bg: #f6f6e9;
   --sidebar: rgba(246, 246, 233, 0.86);
-  --surface: rgba(255, 255, 255, 0.78);
+  --surface: rgba(255, 255, 255, 0.82);
   --elevated: rgba(141, 190, 222, 0.26);
   --modal: #ffffff;
   --border: rgba(68, 122, 156, 0.28);
@@ -27,9 +27,9 @@
   /* True AMOLED Pure Black */
   --bg: #000000;
   --sidebar: rgba(0, 0, 0, 0.94);
-  --surface: #070709;
-  --elevated: #111116;
-  --modal: #08080b;
+  --surface: #07070a;
+  --elevated: #111117;
+  --modal: #08080c;
   --border: rgba(255, 255, 255, 0.13);
   --text-primary: #ffffff;
   --text-secondary: #a1a1aa;
@@ -48,6 +48,7 @@ html,
 body {
   color: var(--text-primary);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  scroll-behavior: smooth;
 }
 
 html:not(.dark) body {
@@ -63,7 +64,7 @@ html.dark body {
   background-color: #000000;
 }
 
-/* Smart_Spend glassmorphic surface utility */
+/* Glassmorphic surface utility */
 .bg-surface,
 .bg-sidebar {
   backdrop-filter: blur(16px);
@@ -74,14 +75,48 @@ html.dark body {
   background-color: var(--modal);
 }
 
+/* Keyframes */
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes floatSlow {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes gradientFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
   }
 }
 
@@ -103,8 +138,95 @@ html.dark body {
   }
 }
 
+@keyframes signalPacket {
+  0% {
+    transform: translateX(-8px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+
+/* Animation utilities */
 .animate-fade-up {
-  animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal-pop {
+  animation: modalPop 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-float {
+  animation: floatSlow 4s ease-in-out infinite;
+}
+
+.animate-gradient-text {
+  background: linear-gradient(90deg, var(--accent), var(--secondary), var(--accent));
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradientFlow 6s ease infinite;
+}
+
+.animate-signal {
+  animation: signalPacket 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.stagger-1 {
+  animation-delay: 45ms;
+}
+.stagger-2 {
+  animation-delay: 90ms;
+}
+.stagger-3 {
+  animation-delay: 135ms;
+}
+.stagger-4 {
+  animation-delay: 180ms;
+}
+.stagger-5 {
+  animation-delay: 225ms;
+}
+.stagger-6 {
+  animation-delay: 270ms;
+}
+
+/* Interactive card hover lift & subtle glow */
+.card-interactive {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    background-color 220ms ease;
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: 0 10px 28px -12px var(--accent-soft);
+}
+
+.dark .amoled-hero {
+  background:
+    radial-gradient(circle at 12% 15%, rgba(56, 189, 248, 0.12), transparent 42%),
+    radial-gradient(circle at 88% 85%, rgba(52, 211, 153, 0.09), transparent 45%),
+    #07070a;
+}
+
+html:not(.dark) .amoled-hero {
+  background:
+    radial-gradient(circle at 12% 15%, rgba(58, 109, 140, 0.12), transparent 42%),
+    radial-gradient(circle at 88% 85%, rgba(125, 162, 200, 0.14), transparent 45%),
+    rgba(255, 255, 255, 0.85);
 }
 
 .skeleton-shimmer {
@@ -144,6 +266,16 @@ label.cursor-pointer:active {
 button:disabled {
   opacity: 0.65;
   cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Subtle custom scrollbars */

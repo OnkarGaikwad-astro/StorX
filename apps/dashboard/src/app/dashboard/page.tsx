@@ -11,17 +11,51 @@ import {
   Circle,
   Code2,
   Copy,
+  Cpu,
   Database,
   FolderGit2,
   HardDrive,
   KeyRound,
+  Layers,
   Plug,
   Plus,
+  Server,
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { AppShell, CodeBlock, EmptyState, StatusBadge, SyncPill } from "@/components/Shell";
+import { AppShell, CodeBlock, CountUp, EmptyState, StatusBadge, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, GoogleStatus, Project } from "@/lib/api";
+
+const PIPELINE_NODES = [
+  {
+    id: "sdk",
+    title: "SDK & Console",
+    subtitle: "@storx/sdk • storx_flutter",
+    detail: "Typed query builder, multipart storage uploads, and dual ESM/CJS client.",
+    icon: Code2,
+  },
+  {
+    id: "gateway",
+    title: "Fastify Gateway",
+    subtitle: "JWT + pk_live / sk_live",
+    detail: "Validates Zod schemas, enforces project key scopes, and rate-limits requests.",
+    icon: Server,
+  },
+  {
+    id: "engine",
+    title: "Cache & WAL Engine",
+    subtitle: "L1 LRU + Redis + Journal",
+    detail: "Resolves warm reads in <1ms via L1/L2 cache and coordinates atomic page commits.",
+    icon: Cpu,
+  },
+  {
+    id: "drive",
+    title: "Google Drive v3",
+    subtitle: "drive.file Persistent Store",
+    detail: "Persists schemas, manifests, batched JSON pages, and bucket files in your Drive.",
+    icon: HardDrive,
+  },
+] as const;
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -34,6 +68,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(() => !getCached("/api/v1/projects"));
   const [syncing, setSyncing] = useState(false);
   const [copiedApi, setCopiedApi] = useState(false);
+  const [activeNode, setActiveNode] = useState<string>("engine");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,7 +105,10 @@ export default function DashboardPage() {
   ];
 
   const completedSteps = checklist.filter((c) => c.done).length;
+  const setupPct = Math.round((completedSteps / checklist.length) * 100);
   const driveProjectsCount = projects.filter((p) => p.storageMode === "google_drive").length;
+  const selectedPipeline =
+    PIPELINE_NODES.find((n) => n.id === activeNode) ?? PIPELINE_NODES[0];
 
   const copyApiUrl = async () => {
     await navigator.clipboard.writeText(API_URL);
@@ -89,24 +127,32 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
 
   return (
     <AppShell title="Overview">
-      <div className="space-y-5 animate-fade-up">
+      <div className="space-y-5">
         {error && (
-          <div className="p-3.5 rounded-[14px] border border-danger/40 bg-[var(--danger-soft)] text-xs text-danger">
+          <div className="p-3.5 rounded-[14px] border border-danger/40 bg-[var(--danger-soft)] text-xs text-danger animate-fade-up">
             {error}
           </div>
         )}
 
-        {/* Top Control Plane Banner */}
-        <div className="p-5 rounded-[18px] bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {/* Animated AMOLED / Glass Hero Banner */}
+        <div className="p-5 rounded-[18px] amoled-hero border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
           <div className="flex items-center gap-3.5">
-            <img src="/logo.svg" alt="StorX" className="w-10 h-10 rounded-[12px] shrink-0 shadow-sm" />
+            <img
+              src="/logo.svg"
+              alt="StorX"
+              className="w-11 h-11 rounded-[12px] shrink-0 shadow-sm animate-float"
+            />
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <div className="text-sm font-bold text-textPrimary">StorX Control Plane</div>
+                <StatusBadge status="success" label="Live" />
                 <SyncPill active={syncing} label="Refreshing" />
               </div>
               <div className="text-xs text-textSecondary mt-0.5">
-                Your Drive. Your Data. Your Backend. • Page-based WAL engine with L1/L2 caching
+                <span className="font-semibold animate-gradient-text">
+                  Your Drive. Your Data. Your Backend.
+                </span>{" "}
+                • Page-based WAL engine with L1/L2 caching
               </div>
             </div>
           </div>
@@ -135,9 +181,9 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
           </div>
         </div>
 
-        {/* 4-Column KPI Row */}
+        {/* Staggered 4-Column KPI Row */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="p-4 rounded-[14px] bg-surface border border-border">
+          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-1">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">Total Projects</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-accent flex items-center justify-center">
@@ -145,14 +191,14 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
               </div>
             </div>
             <div className="text-2xl font-bold mt-2 tabular-nums">
-              {loading ? "—" : projects.length}
+              {loading ? "—" : <CountUp value={projects.length} />}
             </div>
             <div className="text-[11px] text-textSecondary mt-1">
-              {driveProjectsCount} backed by Google Drive
+              <CountUp value={driveProjectsCount} /> backed by Google Drive
             </div>
           </div>
 
-          <div className="p-4 rounded-[14px] bg-surface border border-border">
+          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-2">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">Google Drive</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--secondary-soft)] text-success flex items-center justify-center">
@@ -173,7 +219,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
             </div>
           </div>
 
-          <div className="p-4 rounded-[14px] bg-surface border border-border">
+          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-3">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">Database Engine</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-accent flex items-center justify-center">
@@ -186,7 +232,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
             </div>
           </div>
 
-          <div className="p-4 rounded-[14px] bg-surface border border-border">
+          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-4">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">API &amp; SDK</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--secondary-soft)] text-success flex items-center justify-center">
@@ -209,10 +255,65 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
           </div>
         </div>
 
+        {/* Interactive Animated Data Plane Pipeline */}
+        <div className="p-5 rounded-[14px] bg-surface border border-border space-y-4 animate-fade-up stagger-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-accent" />
+              <h2 className="text-[13px] font-semibold text-textPrimary">
+                Live Architecture Pipeline
+              </h2>
+            </div>
+            <span className="text-[11px] text-textSecondary">Click any stage to inspect</span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
+            {PIPELINE_NODES.map((node, idx) => {
+              const Icon = node.icon;
+              const selected = activeNode === node.id;
+              return (
+                <div key={node.id} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveNode(node.id)}
+                    className={`flex-1 p-3 rounded-[12px] border text-left transition-all ${
+                      selected
+                        ? "border-accent bg-[var(--accent-soft)] shadow-sm"
+                        : "border-border bg-elevated/40 hover:border-accent/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Icon className={`w-4 h-4 ${selected ? "text-accent" : "text-textSecondary"}`} />
+                      <span className="text-xs font-semibold text-textPrimary">{node.title}</span>
+                    </div>
+                    <div className="text-[10px] font-mono text-textSecondary mt-1 truncate">
+                      {node.subtitle}
+                    </div>
+                  </button>
+                  {idx < PIPELINE_NODES.length - 1 && (
+                    <div className="hidden md:flex items-center w-6 overflow-hidden relative shrink-0">
+                      <div className="h-[1px] w-full bg-border" />
+                      <span
+                        className="absolute w-2 h-2 rounded-full bg-accent animate-signal"
+                        style={{ animationDelay: `${idx * 350}ms` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-[10px] bg-elevated/50 border border-border text-xs text-textSecondary flex items-center gap-2">
+            <span className="font-semibold text-accent">{selectedPipeline.title}:</span>
+            <span>{selectedPipeline.detail}</span>
+          </div>
+        </div>
+
         {/* Main Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-4">
           {/* Projects Card */}
-          <div className="bg-surface border border-border rounded-[14px] p-5 space-y-4">
+          <div className="bg-surface border border-border rounded-[14px] p-5 space-y-4 animate-fade-up stagger-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-[13px] font-semibold text-textPrimary">Your Projects</h2>
@@ -235,7 +336,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
                 action={
                   <Link
                     href="/projects"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-accent text-white dark:text-black text-xs font-semibold"
                   >
                     <Plus className="w-3.5 h-3.5" /> Create Project
                   </Link>
@@ -246,7 +347,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
                 {projects.slice(0, 4).map((p) => (
                   <div
                     key={p.id}
-                    className="p-4 rounded-[14px] border border-border bg-elevated/40 hover:border-accent transition-all flex flex-col justify-between gap-3"
+                    className="p-4 rounded-[14px] border border-border bg-elevated/40 card-interactive flex flex-col justify-between gap-3"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
@@ -292,7 +393,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
           </div>
 
           {/* Setup Checklist + API Endpoint Card */}
-          <div className="space-y-4">
+          <div className="space-y-4 animate-fade-up stagger-5">
             <div className="bg-surface border border-border rounded-[14px] p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -303,15 +404,23 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
                 </div>
                 <StatusBadge
                   status={completedSteps === checklist.length ? "success" : "neutral"}
-                  label={`${Math.round((completedSteps / checklist.length) * 100)}%`}
+                  label={`${setupPct}%`}
                 />
               </div>
+
+              <div className="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-accent transition-all duration-700 ease-out"
+                  style={{ width: `${setupPct}%` }}
+                />
+              </div>
+
               <div className="space-y-2.5">
                 {checklist.map((item) => (
                   <Link
                     key={item.label}
                     href={item.href}
-                    className="flex items-start gap-2.5 p-2.5 rounded-[12px] bg-elevated/40 border border-border hover:border-accent text-xs transition-colors"
+                    className="flex items-start gap-2.5 p-2.5 rounded-[12px] bg-elevated/40 border border-border hover:border-accent text-xs transition-all"
                   >
                     {item.done ? (
                       <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
@@ -330,7 +439,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
               </div>
             </div>
 
-            <div className="bg-surface border border-border rounded-[14px] p-5 space-y-3">
+            <div className="bg-surface border border-border rounded-[14px] p-5 space-y-3 card-interactive">
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-textPrimary inline-flex items-center gap-1.5">
                   <Code2 className="w-4 h-4 text-accent" /> API Base URL
@@ -356,7 +465,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
         </div>
 
         {/* Quick SDK Integration Snippet */}
-        <div className="bg-surface border border-border rounded-[14px] p-5 space-y-3">
+        <div className="bg-surface border border-border rounded-[14px] p-5 space-y-3 animate-fade-up stagger-6">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="text-[13px] font-semibold text-textPrimary">Quick SDK Integration</h2>

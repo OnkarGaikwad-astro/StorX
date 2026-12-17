@@ -82,13 +82,17 @@ export default function LandingPage() {
 
       {/* Hero */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-20 pb-16">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-surface text-xs text-textSecondary mb-6">
-            <span className="w-2 h-2 rounded-full bg-success" />
+        <div className="max-w-3xl animate-fade-up">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-surface text-xs text-textSecondary mb-6 animate-float">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
+            </span>
             Google Drive-Powered Backend-as-a-Service
           </div>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.1] text-textPrimary">
-            Your Drive. Your Data. Your Backend.
+          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight leading-[1.1]">
+            <span className="text-textPrimary">Your Drive. Your Data. </span>
+            <span className="animate-gradient-text">Your Backend.</span>
           </h1>
           <p className="mt-5 text-base sm:text-lg text-textSecondary leading-relaxed max-w-2xl">
             Build your application backend using the storage you already own. Connect Google Drive,
@@ -97,13 +101,13 @@ export default function LandingPage() {
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/register"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-accent text-white text-sm font-medium hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-accent text-white dark:text-black text-sm font-semibold hover:opacity-90 transition-opacity shadow-sm"
             >
               Get Started <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
               href="/docs"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-border bg-surface text-textPrimary text-sm font-medium hover:bg-elevated transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-border bg-surface text-textPrimary text-sm font-medium hover:border-accent hover:bg-elevated transition-all"
             >
               Explore Documentation
             </Link>
