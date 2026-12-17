@@ -31,12 +31,19 @@ export default function DocsPage() {
   return (
     <div className="min-h-screen bg-bg text-textPrimary">
       <header className="sticky top-0 z-20 border-b border-border bg-surface/90 backdrop-blur px-6 h-14 flex items-center justify-between">
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-2 text-xs font-medium text-textSecondary hover:text-textPrimary transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Console
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link href="/" className="flex items-center gap-2">
+            <img src="/logo.svg" alt="StorX" className="w-6 h-6 rounded-md" />
+            <span className="font-semibold text-sm tracking-tight">StorX</span>
+          </Link>
+          <span className="text-border">|</span>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-textSecondary hover:text-textPrimary transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Console
+          </Link>
+        </div>
         <div className="flex items-center gap-3">
           <a
             href={`${API_URL}/api/v1/openapi.json`}

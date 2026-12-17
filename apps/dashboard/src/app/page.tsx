@@ -36,9 +36,7 @@ export default function LandingPage() {
       <header className="border-b border-border bg-sidebar/80 backdrop-blur sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-accent/15 border border-accent/40 flex items-center justify-center">
-              <Database className="w-4 h-4 text-accent" />
-            </div>
+            <img src="/logo.svg" alt="StorX" className="w-8 h-8 rounded-lg shadow-sm" />
             <span className="font-semibold text-base tracking-tight">StorX</span>
           </Link>
           <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-textSecondary">
@@ -266,7 +264,10 @@ export default function LandingPage() {
 
       <footer className="border-t border-border py-8 px-4 sm:px-6">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-textSecondary">
-          <span>StorX — Your Drive. Your Data. Your Backend.</span>
+          <div className="flex items-center gap-2">
+            <img src="/logo.svg" alt="StorX" className="w-5 h-5 rounded" />
+            <span>StorX — Your Drive. Your Data. Your Backend.</span>
+          </div>
           <div className="flex items-center gap-4">
             <Link href="/docs" className="hover:text-textPrimary">
               Documentation

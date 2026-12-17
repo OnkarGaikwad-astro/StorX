@@ -35,9 +35,7 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-bg px-4">
       <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-6">
         <div className="flex items-center gap-2.5 mb-6">
-          <div className="w-8 h-8 rounded-lg bg-accent/15 border border-accent/40 flex items-center justify-center">
-            <Database className="w-4 h-4 text-accent" />
-          </div>
+          <img src="/logo.svg" alt="StorX" className="w-9 h-9 rounded-lg shadow-sm" />
           <div>
             <h1 className="text-base font-semibold">Sign in to StorX</h1>
             <p className="text-xs text-textSecondary">Access your Drive-backed projects</p>

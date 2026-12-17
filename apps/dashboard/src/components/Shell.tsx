@@ -54,7 +54,9 @@ export function StorXLoader({ label = "Loading from Google Drive..." }: { label?
             strokeLinecap="round"
           />
         </svg>
-        <div className="absolute w-3.5 h-3.5 rounded-full bg-accent animate-pulse" />
+        <div className="absolute w-5 h-5 flex items-center justify-center animate-pulse">
+          <img src="/logo.svg" alt="StorX" className="w-5 h-5" />
+        </div>
       </div>
       <span className="text-xs font-medium text-textSecondary">{label}</span>
     </div>
@@ -302,9 +304,11 @@ export function AppShell({
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <Link href="/dashboard" className="flex items-center gap-2.5 group">
-              <div className="w-8 h-8 rounded-[12px] bg-[var(--accent-soft)] border border-border flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
-                <Database className="w-4 h-4 text-accent" />
-              </div>
+              <img
+                src="/logo.svg"
+                alt="StorX"
+                className="w-8 h-8 rounded-[10px] shadow-sm group-hover:scale-105 transition-transform"
+              />
               <span className="font-semibold text-[17px] tracking-tight">StorX</span>
             </Link>
           </div>

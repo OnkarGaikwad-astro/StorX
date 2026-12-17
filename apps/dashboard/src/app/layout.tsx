@@ -7,6 +7,13 @@ export const metadata: Metadata = {
   title: "StorX — Your Drive. Your Data. Your Backend.",
   description:
     "Google Drive-powered Backend-as-a-Service platform with a page-based database engine, object storage, REST API, and TypeScript SDK.",
+  icons: {
+    icon: [
+      { url: "/logo.svg", type: "image/svg+xml" },
+      { url: "/icon.png", type: "image/png" },
+    ],
+    apple: "/icon.png",
+  },
   openGraph: {
     title: "StorX — Your Drive. Your Data. Your Backend.",
     description:
