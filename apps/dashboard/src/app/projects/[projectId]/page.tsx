@@ -3,8 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Activity, Database, Edit3, HardDrive, KeyRound, Layers } from "lucide-react";
-import { AppShell, CodeBlock, StatusBadge } from "@/components/Shell";
+import { Activity, Check, Copy, Database, Edit3, HardDrive, KeyRound, Layers } from "lucide-react";
+import { AppShell, CodeBlock, StatusBadge, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 interface UsageStats {
@@ -41,9 +41,12 @@ export default function ProjectOverviewPage() {
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState("");
   const [editEnv, setEditEnv] = useState<Project["environment"]>("development");
+  const [syncing, setSyncing] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
+    setSyncing(true);
     Promise.all([
       apiFetch<Project>(`/api/v1/projects/${projectId}`),
       apiFetch<UsageStats>(`/api/v1/projects/${projectId}/usage`),
@@ -56,7 +59,8 @@ export default function ProjectOverviewPage() {
         setEditName(proj.name);
         setEditEnv(proj.environment);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load project"));
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load project"))
+      .finally(() => setSyncing(false));
   }, [projectId]);
 
   useEffect(() => {
@@ -127,9 +131,22 @@ const { data, error } = await storx.from("users").select("*").limit(10);`;
                     }
                   />
                   <StatusBadge status="neutral" label={project.environment} />
+                  <SyncPill active={syncing} label="Syncing" />
                 </div>
-                <div className="text-[11px] font-mono text-textSecondary mt-1">
-                  {project.id} • {API_URL}/api/v1/projects/{project.id}
+                <div className="flex items-center gap-2 text-[11px] font-mono text-textSecondary mt-1 flex-wrap">
+                  <span>{project.id}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(project.id);
+                      setCopiedId(true);
+                      setTimeout(() => setCopiedId(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1 text-accent hover:underline"
+                  >
+                    {copiedId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedId ? "Copied ID" : "Copy ID"}
+                  </button>
                 </div>
               </div>
             </div>
