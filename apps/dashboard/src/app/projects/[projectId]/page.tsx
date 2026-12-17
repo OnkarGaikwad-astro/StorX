@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Activity, Check, Copy, Database, Edit3, HardDrive, KeyRound, Layers, Loader2 } from "lucide-react";
-import { AppShell, CodeBlock, DriveSyncBar, StatusBadge, SyncPill } from "@/components/Shell";
+import { AppShell, CodeBlock, CountUp, DriveSyncBar, SpotlightCard, StatusBadge, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 interface UsageStats {
@@ -221,18 +221,20 @@ const { data, error } = await storx.from("users").select("*").limit(10);`;
 
           {/* Smart_Spend Style KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="p-4 rounded-[14px] border border-border bg-surface">
+            <SpotlightCard className="p-4 animate-fade-up stagger-1">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-medium text-textSecondary">Tables</span>
                 <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-accent flex items-center justify-center">
                   <Database className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-2xl font-bold mt-2 tabular-nums">{usage?.tableCount ?? 0}</div>
+              <div className="text-2xl font-bold mt-2 tabular-nums">
+                <CountUp value={usage?.tableCount ?? 0} />
+              </div>
               <div className="text-[11px] text-textSecondary mt-1">Structured schemas</div>
-            </div>
+            </SpotlightCard>
 
-            <div className="p-4 rounded-[14px] border border-border bg-surface">
+            <SpotlightCard className="p-4 animate-fade-up stagger-2">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-medium text-textSecondary">Records</span>
                 <div className="w-8 h-8 rounded-[10px] bg-[var(--secondary-soft)] text-success flex items-center justify-center">
@@ -240,25 +242,27 @@ const { data, error } = await storx.from("users").select("*").limit(10);`;
                 </div>
               </div>
               <div className="text-2xl font-bold mt-2 tabular-nums">
-                {usage?.totalRecords ?? 0}
+                <CountUp value={usage?.totalRecords ?? 0} />
               </div>
               <div className="text-[11px] text-textSecondary mt-1">Persisted rows</div>
-            </div>
+            </SpotlightCard>
 
-            <div className="p-4 rounded-[14px] border border-border bg-surface">
+            <SpotlightCard className="p-4 animate-fade-up stagger-3">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-medium text-textSecondary">Storage Files</span>
                 <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-accent flex items-center justify-center">
                   <HardDrive className="w-4 h-4" />
                 </div>
               </div>
-              <div className="text-2xl font-bold mt-2 tabular-nums">{usage?.fileCount ?? 0}</div>
+              <div className="text-2xl font-bold mt-2 tabular-nums">
+                <CountUp value={usage?.fileCount ?? 0} />
+              </div>
               <div className="text-[11px] text-textSecondary mt-1">
                 {usage?.bucketCount ?? 0} buckets
               </div>
-            </div>
+            </SpotlightCard>
 
-            <div className="p-4 rounded-[14px] border border-border bg-surface">
+            <SpotlightCard className="p-4 animate-fade-up stagger-4">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-medium text-textSecondary">Drive Usage</span>
                 <div className="w-8 h-8 rounded-[10px] bg-[var(--secondary-soft)] text-accent flex items-center justify-center">
@@ -269,7 +273,7 @@ const { data, error } = await storx.from("users").select("*").limit(10);`;
                 {((usage?.totalBytes ?? 0) / 1024).toFixed(1)} KB
               </div>
               <div className="text-[11px] text-textSecondary mt-1">Total Drive payload</div>
-            </div>
+            </SpotlightCard>
           </div>
 
           <div className="grid lg:grid-cols-3 gap-3.5">

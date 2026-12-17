@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FolderGit2, Loader2, Plus, Trash2 } from "lucide-react";
-import { AppShell, DriveSyncBar, EmptyState, StatusBadge } from "@/components/Shell";
+import { AppShell, DriveSyncBar, EmptyState, SpotlightCard, StatusBadge } from "@/components/Shell";
 import { apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 export default function ProjectsPage() {
@@ -178,10 +178,10 @@ export default function ProjectsPage() {
         />
       ) : (
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {projects.map((p) => (
-            <div
+          {projects.map((p, idx) => (
+            <SpotlightCard
               key={p.id}
-              className="p-5 rounded-xl border border-border bg-surface flex flex-col justify-between"
+              className={`p-5 flex flex-col justify-between animate-fade-up stagger-${Math.min(6, idx + 1)}`}
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -223,7 +223,7 @@ export default function ProjectsPage() {
                   )}
                 </button>
               </div>
-            </div>
+            </SpotlightCard>
           ))}
         </div>
       )}

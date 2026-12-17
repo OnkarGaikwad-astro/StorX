@@ -23,7 +23,7 @@ import {
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { AppShell, CodeBlock, CountUp, EmptyState, StatusBadge, SyncPill } from "@/components/Shell";
+import { AppShell, CodeBlock, CountUp, EmptyState, SpotlightCard, StatusBadge, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, GoogleStatus, Project } from "@/lib/api";
 
 const PIPELINE_NODES = [
@@ -183,7 +183,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
 
         {/* Staggered 4-Column KPI Row */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-1">
+          <SpotlightCard className="p-4 animate-fade-up stagger-1">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">Total Projects</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-accent flex items-center justify-center">
@@ -196,9 +196,9 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
             <div className="text-[11px] text-textSecondary mt-1">
               <CountUp value={driveProjectsCount} /> backed by Google Drive
             </div>
-          </div>
+          </SpotlightCard>
 
-          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-2">
+          <SpotlightCard className="p-4 animate-fade-up stagger-2">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">Google Drive</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--secondary-soft)] text-success flex items-center justify-center">
@@ -217,9 +217,9 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
                 ? googleStatus.googleEmail || "OAuth verified (drive.file)"
                 : "Connect Drive in Integrations"}
             </div>
-          </div>
+          </SpotlightCard>
 
-          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-3">
+          <SpotlightCard className="p-4 animate-fade-up stagger-3">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">Database Engine</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-accent flex items-center justify-center">
@@ -230,9 +230,9 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
             <div className="text-[11px] text-textSecondary mt-1">
               L1 LRU + Redis L2 cache active
             </div>
-          </div>
+          </SpotlightCard>
 
-          <div className="p-4 rounded-[14px] bg-surface border border-border card-interactive animate-fade-up stagger-4">
+          <SpotlightCard className="p-4 animate-fade-up stagger-4">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-medium text-textSecondary">API &amp; SDK</span>
               <div className="w-8 h-8 rounded-[10px] bg-[var(--secondary-soft)] text-success flex items-center justify-center">
@@ -252,7 +252,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
                 OpenAPI 3.0
               </a>
             </div>
-          </div>
+          </SpotlightCard>
         </div>
 
         {/* Interactive Animated Data Plane Pipeline */}

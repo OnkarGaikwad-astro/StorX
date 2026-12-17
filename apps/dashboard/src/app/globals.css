@@ -203,16 +203,74 @@ html.dark body {
 /* Interactive card hover lift & subtle glow */
 .card-interactive {
   transition:
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 220ms ease,
-    box-shadow 220ms ease,
-    background-color 220ms ease;
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease,
+    background-color 240ms ease;
 }
 
 .card-interactive:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
   border-color: var(--accent);
-  box-shadow: 0 10px 28px -12px var(--accent-soft);
+  box-shadow: 0 12px 32px -12px var(--accent-soft);
+}
+
+/* Cursor-tracking spotlight card */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 50%),
+    var(--accent-soft),
+    transparent 70%
+  );
+  transition: opacity 280ms ease;
+}
+
+.spotlight-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: 0 14px 34px -14px var(--accent-soft);
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* Smooth interactive table rows */
+tbody tr {
+  transition:
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+/* Smooth nav links & accent button bloom */
+a,
+button {
+  transition:
+    color 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease;
+}
+
+.bg-accent:not(:disabled):hover {
+  box-shadow: 0 6px 22px -6px var(--accent);
+  transform: translateY(-1px);
 }
 
 .dark .amoled-hero {
