@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { AlertTriangle, Check, Copy, KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { AppShell, StatusBadge } from "@/components/Shell";
+import { AlertTriangle, Check, Copy, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AppShell, DriveSyncBar, StatusBadge } from "@/components/Shell";
 import { ApiKeyInfo, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 export default function ApiKeysPage() {
@@ -21,6 +21,9 @@ export default function ApiKeysPage() {
   const [type, setType] = useState<"public" | "secret">("public");
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [busyKeyAction, setBusyKeyAction] = useState<string | null>(null);
+  const [executingLabel, setExecutingLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -46,7 +49,10 @@ export default function ApiKeysPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     setError(null);
+    setCreating(true);
+    setExecutingLabel(`Generating ${type} API key...`);
     const resolvedName =
       name.trim() ||
       (type === "public" ? `client-key-${keys.length + 1}` : `server-key-${keys.length + 1}`);
@@ -60,11 +66,17 @@ export default function ApiKeysPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create key");
+    } finally {
+      setCreating(false);
+      setExecutingLabel(null);
     }
   };
 
   const handleRotate = async (keyId: string) => {
+    if (busyKeyAction) return;
     if (!confirm("Rotate this key? The old key will be immediately revoked.")) return;
+    setBusyKeyAction(`rotate:${keyId}`);
+    setExecutingLabel("Rotating API key...");
     try {
       const rotated = await apiFetch<{ key: string }>(
         `/api/v1/projects/${projectId}/keys/${keyId}/rotate`,
@@ -74,16 +86,25 @@ export default function ApiKeysPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to rotate key");
+    } finally {
+      setBusyKeyAction(null);
+      setExecutingLabel(null);
     }
   };
 
   const handleRevoke = async (keyId: string) => {
+    if (busyKeyAction) return;
     if (!confirm("Revoke this API key? Applications using it will stop working immediately.")) return;
+    setBusyKeyAction(`revoke:${keyId}`);
+    setExecutingLabel("Revoking API key...");
     try {
       await apiFetch(`/api/v1/projects/${projectId}/keys/${keyId}`, { method: "DELETE" });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to revoke key");
+    } finally {
+      setBusyKeyAction(null);
+      setExecutingLabel(null);
     }
   };
 
@@ -96,6 +117,7 @@ export default function ApiKeysPage() {
 
   return (
     <AppShell projectId={projectId} projectName={project?.name} title="API Keys">
+      <DriveSyncBar active={Boolean(executingLabel)} label={executingLabel ?? undefined} />
       <div className="max-w-4xl space-y-6">
         {error && (
           <div className="p-3 rounded-lg border border-danger/40 bg-danger/10 text-xs text-danger">
@@ -154,9 +176,11 @@ export default function ApiKeysPage() {
             </div>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium"
+              disabled={creating}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white dark:text-black text-xs font-medium"
             >
-              <Plus className="w-3.5 h-3.5" /> Generate Key
+              {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              {creating ? "Generating..." : "Generate Key"}
             </button>
           </div>
           <p className="text-[11px] text-textSecondary">
@@ -206,15 +230,23 @@ export default function ApiKeysPage() {
                         <>
                           <button
                             onClick={() => handleRotate(k.id)}
+                            disabled={busyKeyAction === `rotate:${k.id}`}
                             className="inline-flex items-center gap-1 text-accent hover:underline"
                           >
-                            <RefreshCw className="w-3 h-3" /> Rotate
+                            <RefreshCw className={`w-3 h-3 ${busyKeyAction === `rotate:${k.id}` ? "animate-spin" : ""}`} />
+                            {busyKeyAction === `rotate:${k.id}` ? "Rotating..." : "Rotate"}
                           </button>
                           <button
                             onClick={() => handleRevoke(k.id)}
+                            disabled={busyKeyAction === `revoke:${k.id}`}
                             className="inline-flex items-center gap-1 text-danger hover:underline"
                           >
-                            <Trash2 className="w-3 h-3" /> Revoke
+                            {busyKeyAction === `revoke:${k.id}` ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3 h-3" />
+                            )}
+                            {busyKeyAction === `revoke:${k.id}` ? "Revoking..." : "Revoke"}
                           </button>
                         </>
                       )}

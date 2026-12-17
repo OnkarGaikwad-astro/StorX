@@ -29,6 +29,7 @@ export default function SettingsPage() {
   const [newWsName, setNewWsName] = useState("");
   const [editName, setEditName] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [creatingWs, setCreatingWs] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -89,6 +90,8 @@ export default function SettingsPage() {
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingWs) return;
+    setCreatingWs(true);
     try {
       await apiFetch("/api/v1/workspaces", {
         method: "POST",
@@ -98,6 +101,8 @@ export default function SettingsPage() {
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create workspace");
+    } finally {
+      setCreatingWs(false);
     }
   };
 
@@ -274,9 +279,11 @@ export default function SettingsPage() {
             />
             <button
               type="submit"
-              className="px-4 py-2 rounded-full bg-accent text-white text-xs font-semibold hover:opacity-90"
+              disabled={creatingWs}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-accent text-white dark:text-black text-xs font-semibold hover:opacity-90"
             >
-              Add Workspace
+              {creatingWs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {creatingWs ? "Adding..." : "Add Workspace"}
             </button>
           </form>
         </div>

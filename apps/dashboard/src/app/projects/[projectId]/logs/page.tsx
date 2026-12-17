@@ -28,9 +28,11 @@ export default function ProjectLogsPage() {
     () => getCached<ActivityEntry[]>(`/api/v1/projects/${projectId}/activity`) ?? []
   );
   const [filterOp, setFilterOp] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
+    setRefreshing(true);
     try {
       const qs = filterOp ? `?operation=${encodeURIComponent(filterOp)}` : "";
       const [proj, entries] = await Promise.all([
@@ -41,6 +43,8 @@ export default function ProjectLogsPage() {
       setLogs(entries);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load activity");
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -78,9 +82,11 @@ export default function ProjectLogsPage() {
           </select>
           <button
             onClick={load}
+            disabled={refreshing}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs hover:bg-elevated"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-accent" : ""}`} />
+            {refreshing ? "Refreshing..." : "Refresh"}
           </button>
         </div>
 

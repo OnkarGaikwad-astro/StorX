@@ -2,15 +2,16 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, HardDrive, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
-import { AppShell, StatusBadge } from "@/components/Shell";
+import { CheckCircle2, HardDrive, Loader2, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
+import { AppShell, DriveSyncBar, StatusBadge } from "@/components/Shell";
 import { apiFetch, getAuthToken, GoogleStatus } from "@/lib/api";
 
 export default function IntegrationsPage() {
   const router = useRouter();
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"connect" | "reconnect" | "verify" | "disconnect" | null>(null);
+  const busy = busyAction !== null;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -42,7 +43,7 @@ export default function IntegrationsPage() {
 
   const handleConnect = async (operation: "connect" | "reconnect" = "connect") => {
     setError(null);
-    setBusy(true);
+    setBusyAction(operation);
     try {
       const res = await apiFetch<{ authUrl: string }>(
         `/api/v1/integrations/google/connect?operation=${operation}`
@@ -50,14 +51,14 @@ export default function IntegrationsPage() {
       window.location.href = res.authUrl;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start Google OAuth");
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleVerify = async () => {
     setError(null);
     setNotice(null);
-    setBusy(true);
+    setBusyAction("verify");
     try {
       const res = await apiFetch<{ verified: boolean; rootFolderId: string }>(
         "/api/v1/integrations/google/verify",
@@ -68,14 +69,14 @@ export default function IntegrationsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleDisconnect = async () => {
     if (!confirm("Disconnect your Google Drive account from StorX?")) return;
     setError(null);
-    setBusy(true);
+    setBusyAction("disconnect");
     try {
       await apiFetch("/api/v1/integrations/google/disconnect", { method: "DELETE" });
       setNotice("Google Drive disconnected.");
@@ -83,12 +84,24 @@ export default function IntegrationsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to disconnect");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   return (
     <AppShell title="Integrations">
+      <DriveSyncBar
+        active={busy}
+        label={
+          busyAction === "verify"
+            ? "Verifying Google Drive connection..."
+            : busyAction === "disconnect"
+              ? "Disconnecting Google Drive..."
+              : busyAction
+                ? "Redirecting to Google OAuth..."
+                : undefined
+        }
+      />
       <div className="max-w-2xl space-y-6">
         <div>
           <h2 className="text-lg font-semibold">Integrations</h2>
@@ -168,23 +181,34 @@ export default function IntegrationsPage() {
                 <button
                   onClick={handleVerify}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent text-white text-xs font-medium hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent text-white dark:text-black text-xs font-medium hover:opacity-90 disabled:opacity-50"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Test Connection
+                  {busyAction === "verify" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  {busyAction === "verify" ? "Testing..." : "Test Connection"}
                 </button>
                 <button
                   onClick={() => handleConnect("reconnect")}
                   disabled={busy}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border text-xs font-medium hover:bg-elevated disabled:opacity-50"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> Reconnect
+                  <RefreshCw className={`w-3.5 h-3.5 ${busyAction === "reconnect" ? "animate-spin" : ""}`} />
+                  {busyAction === "reconnect" ? "Reconnecting..." : "Reconnect"}
                 </button>
                 <button
                   onClick={handleDisconnect}
                   disabled={busy}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-danger/40 text-danger text-xs font-medium hover:bg-danger/10 disabled:opacity-50"
                 >
-                  <Unplug className="w-3.5 h-3.5" /> Disconnect
+                  {busyAction === "disconnect" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Unplug className="w-3.5 h-3.5" />
+                  )}
+                  {busyAction === "disconnect" ? "Disconnecting..." : "Disconnect"}
                 </button>
               </div>
             </div>

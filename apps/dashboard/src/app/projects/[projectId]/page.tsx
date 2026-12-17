@@ -3,8 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Activity, Check, Copy, Database, Edit3, HardDrive, KeyRound, Layers } from "lucide-react";
-import { AppShell, CodeBlock, StatusBadge, SyncPill } from "@/components/Shell";
+import { Activity, Check, Copy, Database, Edit3, HardDrive, KeyRound, Layers, Loader2 } from "lucide-react";
+import { AppShell, CodeBlock, DriveSyncBar, StatusBadge, SyncPill } from "@/components/Shell";
 import { API_URL, apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 interface UsageStats {
@@ -42,6 +42,7 @@ export default function ProjectOverviewPage() {
   const [editName, setEditName] = useState("");
   const [editEnv, setEditEnv] = useState<Project["environment"]>("development");
   const [syncing, setSyncing] = useState(false);
+  const [savingProject, setSavingProject] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,7 +74,9 @@ export default function ProjectOverviewPage() {
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingProject) return;
     setError(null);
+    setSavingProject(true);
     try {
       await apiFetch(`/api/v1/projects/${projectId}`, {
         method: "PATCH",
@@ -83,6 +86,8 @@ export default function ProjectOverviewPage() {
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update project");
+    } finally {
+      setSavingProject(false);
     }
   };
 
@@ -105,6 +110,7 @@ const { data, error } = await storx.from("users").select("*").limit(10);`;
       projectName={project?.name}
       title={project ? project.name : "Project Overview"}
     >
+      <DriveSyncBar active={savingProject} label="Saving project settings..." />
       {error && (
         <div className="mb-4 p-3.5 rounded-[14px] border border-danger/40 bg-[var(--danger-soft)] text-xs text-danger">
           {error}
@@ -196,9 +202,11 @@ const { data, error } = await storx.from("users").select("*").limit(10);`;
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-full bg-accent text-white text-xs font-semibold"
+                  disabled={savingProject}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-accent text-white dark:text-black text-xs font-semibold"
                 >
-                  Save
+                  {savingProject && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {savingProject ? "Saving..." : "Save"}
                 </button>
                 <button
                   type="button"

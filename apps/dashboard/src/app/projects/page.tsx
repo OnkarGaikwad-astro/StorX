@@ -3,8 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FolderGit2, Plus, Trash2 } from "lucide-react";
-import { AppShell, EmptyState, StatusBadge } from "@/components/Shell";
+import { FolderGit2, Loader2, Plus, Trash2 } from "lucide-react";
+import { AppShell, DriveSyncBar, EmptyState, StatusBadge } from "@/components/Shell";
 import { apiFetch, getAuthToken, getCached, Project } from "@/lib/api";
 
 export default function ProjectsPage() {
@@ -19,6 +19,7 @@ export default function ProjectsPage() {
     "development"
   );
   const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
@@ -57,19 +58,33 @@ export default function ProjectsPage() {
   };
 
   const handleDelete = async (id: string, projName: string) => {
+    if (deletingId) return;
     if (!confirm(`Delete project "${projName}" and its Drive folder? This cannot be undone.`)) {
       return;
     }
+    setDeletingId(id);
     try {
       await apiFetch(`/api/v1/projects/${id}`, { method: "DELETE" });
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeletingId(null);
     }
   };
 
   return (
     <AppShell title="Projects">
+      <DriveSyncBar
+        active={creating || Boolean(deletingId)}
+        label={
+          creating
+            ? "Provisioning project in Google Drive..."
+            : deletingId
+              ? "Deleting project from Google Drive..."
+              : undefined
+        }
+      />
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-lg font-semibold">Your Projects</h2>
@@ -127,8 +142,9 @@ export default function ProjectsPage() {
             <button
               type="submit"
               disabled={creating}
-              className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white dark:text-black text-xs font-medium hover:opacity-90 disabled:opacity-50"
             >
+              {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {creating ? "Provisioning..." : "Create Project"}
             </button>
             <button
@@ -196,10 +212,15 @@ export default function ProjectsPage() {
                 </Link>
                 <button
                   onClick={() => handleDelete(p.id, p.name)}
+                  disabled={deletingId === p.id}
                   className="p-1.5 rounded text-textSecondary hover:text-danger hover:bg-elevated"
                   title="Delete project"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  {deletingId === p.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-danger" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
                 </button>
               </div>
             </div>
