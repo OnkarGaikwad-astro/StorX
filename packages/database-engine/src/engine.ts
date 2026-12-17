@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   CatalogTableEntry,
   ColumnDefinition,
@@ -17,6 +18,7 @@ import { applyRecordUpdate, buildInsertRecord } from "./schema-validator.js";
 export interface DatabaseEngineOptions {
   maxRecordsPerPage?: number;
   maxPageBytes?: number;
+  pageReadConcurrency?: number;
 }
 
 export interface TableDetails {
@@ -34,9 +36,14 @@ export interface UniqueIndex {
   entries: Record<string, string>; // serializedValue -> pkValue
 }
 
+function sha256(content: string): string {
+  return crypto.createHash("sha256").update(content, "utf8").digest("hex");
+}
+
 export class DatabaseEngine {
   private readonly maxRecordsPerPage: number;
   private readonly maxPageBytes: number;
+  private readonly pageReadConcurrency: number;
 
   constructor(
     private readonly coordinator: Coordinator,
@@ -45,6 +52,7 @@ export class DatabaseEngine {
   ) {
     this.maxRecordsPerPage = options.maxRecordsPerPage ?? 200;
     this.maxPageBytes = options.maxPageBytes ?? 256 * 1024;
+    this.pageReadConcurrency = options.pageReadConcurrency ?? 6;
   }
 
   private async getCatalog(
@@ -58,7 +66,7 @@ export class DatabaseEngine {
 
     const buf = await drive.downloadFile(folders.catalogFileId);
     const catalog = JSON.parse(buf.toString("utf8")) as DatabaseCatalog;
-    await this.coordinator.setCache(cacheKey, catalog, 120);
+    await this.coordinator.setCache(cacheKey, catalog, 300, catalog.version);
     return catalog;
   }
 
@@ -75,7 +83,7 @@ export class DatabaseEngine {
       JSON.stringify(catalog, null, 2),
       "application/json"
     );
-    await this.coordinator.setCache(`db:${projectId}:catalog`, catalog, 120);
+    await this.coordinator.setCache(`db:${projectId}:catalog`, catalog, 300, catalog.version);
   }
 
   private async getTableEntry(
@@ -105,7 +113,7 @@ export class DatabaseEngine {
     const entry = await this.getTableEntry(drive, projectId, folders, tableName);
     const buf = await drive.downloadFile(entry.schemaFileId);
     const schema = JSON.parse(buf.toString("utf8")) as TableSchema;
-    await this.coordinator.setCache(cacheKey, schema, 120);
+    await this.coordinator.setCache(cacheKey, schema, 300, schema.version);
     return schema;
   }
 
@@ -122,11 +130,50 @@ export class DatabaseEngine {
     const entry = await this.getTableEntry(drive, projectId, folders, tableName);
     const buf = await drive.downloadFile(entry.manifestFileId);
     const manifest = JSON.parse(buf.toString("utf8")) as TableManifest;
-    await this.coordinator.setCache(cacheKey, manifest, 120);
+    await this.coordinator.setCache(cacheKey, manifest, 300, manifest.currentVersion);
     return manifest;
   }
 
-  private async loadPage(
+  private async getPrimaryKeyIndex(
+    drive: DriveAdapter,
+    projectId: string,
+    tableName: string,
+    manifest: TableManifest
+  ): Promise<PrimaryKeyIndex | null> {
+    const pkIndexFileId = manifest.indexes.pk;
+    if (!pkIndexFileId) return null;
+
+    const cacheKey = `db:${projectId}:idx:${tableName}:pk`;
+    const cached = await this.coordinator.getCache<PrimaryKeyIndex>(cacheKey);
+    if (cached) return cached;
+
+    const idx = JSON.parse(
+      (await drive.downloadFile(pkIndexFileId)).toString("utf8")
+    ) as PrimaryKeyIndex;
+    await this.coordinator.setCache(cacheKey, idx, 300, manifest.currentVersion);
+    return idx;
+  }
+
+  private async getUniqueIndex(
+    drive: DriveAdapter,
+    projectId: string,
+    tableName: string,
+    colName: string,
+    manifest: TableManifest
+  ): Promise<{ fileId: string; idx: UniqueIndex } | null> {
+    const fileId = manifest.indexes[`unique:${colName}`];
+    if (!fileId) return null;
+
+    const cacheKey = `db:${projectId}:idx:${tableName}:unique:${colName}`;
+    const cached = await this.coordinator.getCache<UniqueIndex>(cacheKey);
+    if (cached) return { fileId, idx: cached };
+
+    const idx = JSON.parse((await drive.downloadFile(fileId)).toString("utf8")) as UniqueIndex;
+    await this.coordinator.setCache(cacheKey, idx, 300, manifest.currentVersion);
+    return { fileId, idx };
+  }
+
+  async loadPage(
     drive: DriveAdapter,
     projectId: string,
     pageEntry: ManifestPageEntry
@@ -136,9 +183,39 @@ export class DatabaseEngine {
     if (cached) return cached;
 
     const buf = await drive.downloadFile(pageEntry.driveFileId);
-    const page = JSON.parse(buf.toString("utf8")) as PageFile;
-    await this.coordinator.setCache(cacheKey, page, 300);
+    const raw = buf.toString("utf8");
+    if (pageEntry.checksum && sha256(raw) !== pageEntry.checksum) {
+      throw new StorXError(
+        "INTERNAL_ERROR",
+        `Page integrity checksum mismatch for '${pageEntry.pageId}'`,
+        500
+      );
+    }
+    const page = JSON.parse(raw) as PageFile;
+    await this.coordinator.setCache(cacheKey, page, 300, pageEntry.version);
     return page;
+  }
+
+  async loadPagesBounded(
+    drive: DriveAdapter,
+    projectId: string,
+    pageEntries: ManifestPageEntry[]
+  ): Promise<PageFile[]> {
+    if (pageEntries.length === 0) return [];
+    if (pageEntries.length <= this.pageReadConcurrency) {
+      return Promise.all(pageEntries.map((p) => this.loadPage(drive, projectId, p)));
+    }
+
+    const results: PageFile[] = new Array(pageEntries.length);
+    let nextIdx = 0;
+    const workers = Array.from({ length: this.pageReadConcurrency }, async () => {
+      while (nextIdx < pageEntries.length) {
+        const idx = nextIdx++;
+        results[idx] = await this.loadPage(drive, projectId, pageEntries[idx]!);
+      }
+    });
+    await Promise.all(workers);
+    return results;
   }
 
   async listTables(
@@ -314,8 +391,10 @@ export class DatabaseEngine {
           throw new StorXError("TABLE_NOT_FOUND", `Table '${tableName}' does not exist`, 404);
         }
 
-        const schema = await this.getSchema(drive, projectId, folders, tableName);
-        const manifest = await this.getManifest(drive, projectId, folders, tableName);
+        const [schema, manifest] = await Promise.all([
+          this.getSchema(drive, projectId, folders, tableName),
+          this.getManifest(drive, projectId, folders, tableName),
+        ]);
         const prevVersion = manifest.currentVersion;
 
         if (changes.addColumns) {
@@ -428,10 +507,56 @@ export class DatabaseEngine {
   ): Promise<StoredRecord[]> {
     const manifest = await this.getManifest(drive, projectId, folders, tableName);
     if (manifest.pages.length === 0) return [];
-    const pages = await Promise.all(
-      manifest.pages.map((p) => this.loadPage(drive, projectId, p))
-    );
+    const pages = await this.loadPagesBounded(drive, projectId, manifest.pages);
     return pages.flatMap((p) => p.records);
+  }
+
+  async readPageSlice(
+    drive: DriveAdapter,
+    projectId: string,
+    folders: DriveProjectFolderIds,
+    tableName: string,
+    offset: number,
+    limit: number
+  ): Promise<{ records: StoredRecord[]; total: number }> {
+    const manifest = await this.getManifest(drive, projectId, folders, tableName);
+    const total = manifest.totalRecords;
+    if (manifest.pages.length === 0 || offset >= total || limit <= 0) {
+      return { records: [], total };
+    }
+
+    const neededPages: Array<{ entry: ManifestPageEntry; skipInPage: number }> = [];
+    let cursor = 0;
+    const end = offset + limit;
+
+    for (const pageEntry of manifest.pages) {
+      const pageEnd = cursor + pageEntry.recordCount;
+      if (pageEnd > offset && cursor < end) {
+        neededPages.push({
+          entry: pageEntry,
+          skipInPage: Math.max(0, offset - cursor),
+        });
+      }
+      cursor = pageEnd;
+      if (cursor >= end) break;
+    }
+
+    const loaded = await this.loadPagesBounded(
+      drive,
+      projectId,
+      neededPages.map((n) => n.entry)
+    );
+
+    const out: StoredRecord[] = [];
+    for (let i = 0; i < loaded.length; i++) {
+      const page = loaded[i]!;
+      const skip = neededPages[i]!.skipInPage;
+      for (let r = skip; r < page.records.length && out.length < limit; r++) {
+        out.push(page.records[r]!);
+      }
+    }
+
+    return { records: out, total };
   }
 
   async readRecordByPk(
@@ -445,21 +570,50 @@ export class DatabaseEngine {
       this.getSchema(drive, projectId, folders, tableName),
       this.getManifest(drive, projectId, folders, tableName),
     ]);
-    const pkIndexFileId = manifest.indexes.pk;
-    if (!pkIndexFileId) {
+    const pkIdx = await this.getPrimaryKeyIndex(drive, projectId, tableName, manifest);
+    if (!pkIdx) {
       const all = await this.readAllRecords(drive, projectId, folders, tableName);
       return all.find((r) => String(r[schema.primaryKey]) === pkValue) ?? null;
     }
 
-    const pkIdx = JSON.parse(
-      (await drive.downloadFile(pkIndexFileId)).toString("utf8")
-    ) as PrimaryKeyIndex;
     const pageId = pkIdx.entries[pkValue];
     if (!pageId) return null;
     const pageEntry = manifest.pages.find((p) => p.pageId === pageId);
     if (!pageEntry) return null;
     const page = await this.loadPage(drive, projectId, pageEntry);
     return page.records.find((r) => String(r[schema.primaryKey]) === pkValue) ?? null;
+  }
+
+  async readRecordByUnique(
+    drive: DriveAdapter,
+    projectId: string,
+    folders: DriveProjectFolderIds,
+    tableName: string,
+    colName: string,
+    value: string
+  ): Promise<StoredRecord | null> {
+    const manifest = await this.getManifest(drive, projectId, folders, tableName);
+    const uIdx = await this.getUniqueIndex(drive, projectId, tableName, colName, manifest);
+    if (!uIdx) return null;
+
+    const pkVal = uIdx.idx.entries[value];
+    if (!pkVal) return null;
+    return this.readRecordByPk(drive, projectId, folders, tableName, pkVal);
+  }
+
+  async resolvePksByUnique(
+    drive: DriveAdapter,
+    projectId: string,
+    folders: DriveProjectFolderIds,
+    tableName: string,
+    colName: string,
+    value: string
+  ): Promise<string[] | null> {
+    const manifest = await this.getManifest(drive, projectId, folders, tableName);
+    const uIdx = await this.getUniqueIndex(drive, projectId, tableName, colName, manifest);
+    if (!uIdx) return null;
+    const pkVal = uIdx.idx.entries[value];
+    return pkVal ? [pkVal] : [];
   }
 
   async insertRecords(
@@ -486,24 +640,29 @@ export class DatabaseEngine {
         const prevVersion = manifest.currentVersion;
 
         const pkIdxFileId = manifest.indexes.pk!;
-        const pkIdx = JSON.parse(
-          (await drive.downloadFile(pkIdxFileId)).toString("utf8")
-        ) as PrimaryKeyIndex;
+        const pkIdxRaw = await this.getPrimaryKeyIndex(drive, projectId, tableName, manifest);
+        const pkIdx: PrimaryKeyIndex = pkIdxRaw
+          ? { version: pkIdxRaw.version, entries: { ...pkIdxRaw.entries } }
+          : { version: 1, entries: {} };
 
         const uniqueIndexes = new Map<string, { fileId: string; idx: UniqueIndex }>();
-        for (const [k, fileId] of Object.entries(manifest.indexes)) {
-          if (k.startsWith("unique:")) {
-            const colName = k.slice("unique:".length);
-            const idx = JSON.parse(
-              (await drive.downloadFile(fileId)).toString("utf8")
-            ) as UniqueIndex;
-            uniqueIndexes.set(colName, { fileId, idx });
-          }
-        }
+        await Promise.all(
+          Object.entries(manifest.indexes)
+            .filter(([k]) => k.startsWith("unique:"))
+            .map(async ([k, fileId]) => {
+              const colName = k.slice("unique:".length);
+              const loaded = await this.getUniqueIndex(drive, projectId, tableName, colName, manifest);
+              if (loaded) {
+                uniqueIndexes.set(colName, {
+                  fileId,
+                  idx: { column: colName, entries: { ...loaded.idx.entries } },
+                });
+              }
+            })
+        );
 
         const newRecords = inputs.map((inp) => buildInsertRecord(schema, inp));
 
-        // Enforce PK & unique constraints
         for (const rec of newRecords) {
           const pkVal = String(rec[schema.primaryKey]);
           if (pkIdx.entries[pkVal]) {
@@ -526,7 +685,6 @@ export class DatabaseEngine {
               }
             }
           }
-          // Tentatively reserve in-memory for batch uniqueness
           pkIdx.entries[pkVal] = "__pending__";
           for (const [colName, { idx }] of uniqueIndexes.entries()) {
             const val = rec[colName];
@@ -536,7 +694,6 @@ export class DatabaseEngine {
           }
         }
 
-        // Append into last page if capacity permits, else allocate new page(s)
         const updatedPages = [...manifest.pages];
         const supersededPageFileIds: string[] = [];
         let remaining = [...newRecords];
@@ -576,6 +733,7 @@ export class DatabaseEngine {
               version: nextVersion,
               recordCount: nextPage.records.length,
               byteSize: Buffer.byteLength(json, "utf8"),
+              checksum: sha256(json),
             };
           }
         }
@@ -609,6 +767,7 @@ export class DatabaseEngine {
             version: 1,
             recordCount: batch.length,
             byteSize: Buffer.byteLength(json, "utf8"),
+            checksum: sha256(json),
           });
         }
 
@@ -651,7 +810,8 @@ export class DatabaseEngine {
     tableName: string,
     predicate: (record: StoredRecord) => boolean,
     patch: Record<string, unknown>,
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    targetPks?: string[]
   ): Promise<StoredRecord[]> {
     return this.txManager.runWrite(
       drive,
@@ -668,14 +828,43 @@ export class DatabaseEngine {
         ]);
         const prevVersion = manifest.currentVersion;
 
+        if (targetPks && targetPks.length === 0) {
+          return { result: [], previousVersion: prevVersion, targetVersion: prevVersion };
+        }
+
+        // Only load unique indexes for columns actually being modified
         const uniqueIndexes = new Map<string, { fileId: string; idx: UniqueIndex }>();
-        for (const [k, fileId] of Object.entries(manifest.indexes)) {
-          if (k.startsWith("unique:")) {
-            const colName = k.slice("unique:".length);
-            const idx = JSON.parse(
-              (await drive.downloadFile(fileId)).toString("utf8")
-            ) as UniqueIndex;
-            uniqueIndexes.set(colName, { fileId, idx });
+        await Promise.all(
+          Object.entries(manifest.indexes)
+            .filter(([k]) => {
+              if (!k.startsWith("unique:")) return false;
+              const colName = k.slice("unique:".length);
+              return colName in patch;
+            })
+            .map(async ([k, fileId]) => {
+              const colName = k.slice("unique:".length);
+              const loaded = await this.getUniqueIndex(drive, projectId, tableName, colName, manifest);
+              if (loaded) {
+                uniqueIndexes.set(colName, {
+                  fileId,
+                  idx: { column: colName, entries: { ...loaded.idx.entries } },
+                });
+              }
+            })
+        );
+
+        let targetPageIds: Set<string> | null = null;
+        if (targetPks && targetPks.length > 0) {
+          const pkIdx = await this.getPrimaryKeyIndex(drive, projectId, tableName, manifest);
+          if (pkIdx) {
+            targetPageIds = new Set<string>();
+            for (const pk of targetPks) {
+              const pageId = pkIdx.entries[pk];
+              if (pageId) targetPageIds.add(pageId);
+            }
+            if (targetPageIds.size === 0) {
+              return { result: [], previousVersion: prevVersion, targetVersion: prevVersion };
+            }
           }
         }
 
@@ -683,8 +872,20 @@ export class DatabaseEngine {
         const nextPages: ManifestPageEntry[] = [];
         const supersededPageFileIds: string[] = [];
 
+        const pagesToInspect = targetPageIds
+          ? manifest.pages.filter((p) => targetPageIds!.has(p.pageId))
+          : manifest.pages;
+        const loadedPages = await this.loadPagesBounded(drive, projectId, pagesToInspect);
+        const loadedByPageId = new Map<string, PageFile>();
+        for (const p of loadedPages) loadedByPageId.set(p.pageId, p);
+
         for (const pageEntry of manifest.pages) {
-          const page = await this.loadPage(drive, projectId, pageEntry);
+          const page = loadedByPageId.get(pageEntry.pageId);
+          if (!page) {
+            nextPages.push(pageEntry);
+            continue;
+          }
+
           let modified = false;
           const nextRecords = page.records.map((rec) => {
             if (!predicate(rec)) return rec;
@@ -743,6 +944,7 @@ export class DatabaseEngine {
             version: nextVersion,
             recordCount: nextRecords.length,
             byteSize: Buffer.byteLength(json, "utf8"),
+            checksum: sha256(json),
           });
         }
 
@@ -759,11 +961,13 @@ export class DatabaseEngine {
         manifest.updatedAt = new Date().toISOString();
         ctx.setTargetManifestVersion(manifest.currentVersion);
 
-        await Promise.all(
-          Array.from(uniqueIndexes.values()).map(({ fileId, idx }) =>
-            drive.updateFile(fileId, JSON.stringify(idx), "application/json")
-          )
-        );
+        if (uniqueIndexes.size > 0) {
+          await Promise.all(
+            Array.from(uniqueIndexes.values()).map(({ fileId, idx }) =>
+              drive.updateFile(fileId, JSON.stringify(idx), "application/json")
+            )
+          );
+        }
         await drive.updateFile(
           entry.manifestFileId,
           JSON.stringify(manifest, null, 2),
@@ -789,7 +993,8 @@ export class DatabaseEngine {
     folders: DriveProjectFolderIds,
     tableName: string,
     predicate: (record: StoredRecord) => boolean,
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    targetPks?: string[]
   ): Promise<StoredRecord[]> {
     return this.txManager.runWrite(
       drive,
@@ -806,28 +1011,62 @@ export class DatabaseEngine {
         ]);
         const prevVersion = manifest.currentVersion;
 
-        const pkIdxFileId = manifest.indexes.pk!;
-        const pkIdx = JSON.parse(
-          (await drive.downloadFile(pkIdxFileId)).toString("utf8")
-        ) as PrimaryKeyIndex;
+        if (targetPks && targetPks.length === 0) {
+          return { result: [], previousVersion: prevVersion, targetVersion: prevVersion };
+        }
 
-        const uniqueIndexes = new Map<string, { fileId: string; idx: UniqueIndex }>();
-        for (const [k, fileId] of Object.entries(manifest.indexes)) {
-          if (k.startsWith("unique:")) {
-            const colName = k.slice("unique:".length);
-            const idx = JSON.parse(
-              (await drive.downloadFile(fileId)).toString("utf8")
-            ) as UniqueIndex;
-            uniqueIndexes.set(colName, { fileId, idx });
+        const pkIdxFileId = manifest.indexes.pk!;
+        const pkIdxRaw = await this.getPrimaryKeyIndex(drive, projectId, tableName, manifest);
+        const pkIdx: PrimaryKeyIndex = pkIdxRaw
+          ? { version: pkIdxRaw.version, entries: { ...pkIdxRaw.entries } }
+          : { version: 1, entries: {} };
+
+        let targetPageIds: Set<string> | null = null;
+        if (targetPks && targetPks.length > 0) {
+          targetPageIds = new Set<string>();
+          for (const pk of targetPks) {
+            const pageId = pkIdx.entries[pk];
+            if (pageId) targetPageIds.add(pageId);
+          }
+          if (targetPageIds.size === 0) {
+            return { result: [], previousVersion: prevVersion, targetVersion: prevVersion };
           }
         }
+
+        const uniqueIndexes = new Map<string, { fileId: string; idx: UniqueIndex }>();
+        await Promise.all(
+          Object.entries(manifest.indexes)
+            .filter(([k]) => k.startsWith("unique:"))
+            .map(async ([k, fileId]) => {
+              const colName = k.slice("unique:".length);
+              const loaded = await this.getUniqueIndex(drive, projectId, tableName, colName, manifest);
+              if (loaded) {
+                uniqueIndexes.set(colName, {
+                  fileId,
+                  idx: { column: colName, entries: { ...loaded.idx.entries } },
+                });
+              }
+            })
+        );
 
         const deletedRecords: StoredRecord[] = [];
         const nextPages: ManifestPageEntry[] = [];
         const supersededPageFileIds: string[] = [];
 
+        const pagesToInspect = targetPageIds
+          ? manifest.pages.filter((p) => targetPageIds!.has(p.pageId))
+          : manifest.pages;
+        const loadedPages = await this.loadPagesBounded(drive, projectId, pagesToInspect);
+        const loadedByPageId = new Map<string, PageFile>();
+        for (const p of loadedPages) loadedByPageId.set(p.pageId, p);
+
         for (const pageEntry of manifest.pages) {
-          const page = await this.loadPage(drive, projectId, pageEntry);
+          const page = loadedByPageId.get(pageEntry.pageId);
+          if (!page) {
+            nextPages.push(pageEntry);
+            continue;
+          }
+
           const kept: StoredRecord[] = [];
           let removedAny = false;
 
@@ -854,7 +1093,6 @@ export class DatabaseEngine {
           }
 
           if (kept.length === 0) {
-            // Page is now empty; omit from manifest and delete old page file after commit
             supersededPageFileIds.push(pageEntry.driveFileId);
             continue;
           }
@@ -876,13 +1114,13 @@ export class DatabaseEngine {
           );
           ctx.registerCreatedFile(uploaded.id);
           supersededPageFileIds.push(pageEntry.driveFileId);
-          supersededPageFileIds.push(pageEntry.driveFileId);
           nextPages.push({
             pageId: page.pageId,
             driveFileId: uploaded.id,
             version: nextVersion,
             recordCount: kept.length,
             byteSize: Buffer.byteLength(json, "utf8"),
+            checksum: sha256(json),
           });
         }
 

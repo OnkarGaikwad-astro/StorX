@@ -25,16 +25,42 @@ interface RawDriveFile {
   modifiedTime?: string;
 }
 
+export interface DriveAdapterMetrics {
+  requestsTotal: number;
+  retriesTotal: number;
+  errorsTotal: number;
+  totalLatencyMs: number;
+  avgLatencyMs: number;
+  requestsByOp: Record<string, number>;
+}
+
 export class GoogleDriveAdapter implements DriveAdapter {
   public readonly mode = "google_drive" as const;
   private readonly opts: GoogleDriveAdapterOptions;
   private accessToken: string | undefined;
   private expiresAt: number;
+  private readonly metrics = {
+    requestsTotal: 0,
+    retriesTotal: 0,
+    errorsTotal: 0,
+    totalLatencyMs: 0,
+    requestsByOp: {} as Record<string, number>,
+  };
 
   constructor(opts: GoogleDriveAdapterOptions) {
     this.opts = opts;
     this.accessToken = opts.accessToken;
     this.expiresAt = opts.accessTokenExpiresAt ?? 0;
+  }
+
+  getMetrics(): DriveAdapterMetrics {
+    return {
+      ...this.metrics,
+      avgLatencyMs:
+        this.metrics.requestsTotal > 0
+          ? Number((this.metrics.totalLatencyMs / this.metrics.requestsTotal).toFixed(2))
+          : 0,
+    };
   }
 
   private async getAccessToken(): Promise<string> {
@@ -78,28 +104,37 @@ export class GoogleDriveAdapter implements DriveAdapter {
   private async requestWithRetry(
     url: string,
     init: RequestInit,
-    attempt = 0
+    attempt = 0,
+    op = "drive_http"
   ): Promise<Response> {
     const token = await this.getAccessToken();
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${token}`);
 
+    const t0 = Date.now();
+    this.metrics.requestsTotal++;
+    this.metrics.requestsByOp[op] = (this.metrics.requestsByOp[op] ?? 0) + 1;
     const res = await fetch(url, { ...init, headers });
+    this.metrics.totalLatencyMs += Date.now() - t0;
 
     if (res.ok) return res;
 
     if (res.status === 401 && attempt === 0) {
       this.accessToken = undefined;
-      return this.requestWithRetry(url, init, attempt + 1);
+      this.metrics.retriesTotal++;
+      return this.requestWithRetry(url, init, attempt + 1, op);
     }
 
     const retryable = res.status === 429 || (res.status >= 500 && res.status < 600);
     if (retryable && attempt < 4) {
+      this.metrics.retriesTotal++;
       const baseMs = Math.min(8000, 300 * Math.pow(2, attempt));
       const jitter = Math.random() * baseMs * 0.5;
       await new Promise((r) => setTimeout(r, baseMs + jitter));
-      return this.requestWithRetry(url, init, attempt + 1);
+      return this.requestWithRetry(url, init, attempt + 1, op);
     }
+
+    this.metrics.errorsTotal++;
 
     const errText = await res.text();
     if (res.status === 429) {
@@ -178,9 +213,43 @@ export class GoogleDriveAdapter implements DriveAdapter {
     content: Buffer | string,
     mimeType: string
   ): Promise<DriveFileMetadata> {
+    const bodyBuf = typeof content === "string" ? Buffer.from(content, "utf8") : content;
+
+    // Use resumable upload for payloads > 1 MB
+    if (bodyBuf.byteLength > 1_048_576) {
+      const initUrl = `${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,mimeType,parents,size,createdTime,modifiedTime`;
+      const initRes = await this.requestWithRetry(
+        initUrl,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": mimeType,
+            "X-Upload-Content-Length": String(bodyBuf.byteLength),
+          },
+          body: JSON.stringify({ name, parents: [parentId] }),
+        },
+        0,
+        "upload_resumable_init"
+      );
+      const sessionUri = initRes.headers.get("location");
+      if (sessionUri) {
+        const putRes = await this.requestWithRetry(
+          sessionUri,
+          {
+            method: "PUT",
+            headers: { "Content-Type": mimeType },
+            body: bodyBuf,
+          },
+          0,
+          "upload_resumable_put"
+        );
+        return this.mapMeta((await putRes.json()) as RawDriveFile);
+      }
+    }
+
     const boundary = `storx_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const metadataPart = JSON.stringify({ name, parents: [parentId] });
-    const bodyBuf = typeof content === "string" ? Buffer.from(content, "utf8") : content;
 
     const preamble = Buffer.from(
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,

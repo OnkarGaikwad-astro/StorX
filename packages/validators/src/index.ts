@@ -70,6 +70,7 @@ export const filterOperatorSchema = z.enum([
   "in",
   "is_null",
   "is_not_null",
+  "like",
   "ilike",
 ]);
 

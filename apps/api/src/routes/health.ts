@@ -47,6 +47,7 @@ export function registerHealthRoutes(app: FastifyInstance, ctx: AppContext): voi
         coordinator: cacheOk ? "ok" : "error",
         googleOAuthConfigured: ctx.config.googleOAuthConfigured,
       },
+      cache: ctx.coordinator.getMetrics(),
       timestamp: new Date().toISOString(),
     });
   });

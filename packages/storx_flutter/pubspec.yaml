@@ -1,0 +1,15 @@
+name: storx_flutter
+description: Official Dart and Flutter SDK for StorX — Google Drive-powered Backend-as-a-Service.
+version: 0.1.0
+homepage: https://storx-gamma.vercel.app
+repository: https://github.com/OnkarGaikwad-astro/StorX
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  http: ^1.2.2
+
+dev_dependencies:
+  lints: ^4.0.0
+  test: ^1.25.0

@@ -37,6 +37,11 @@ export function evaluateCondition(record: StoredRecord, cond: FilterCondition): 
       return val !== null && val !== undefined && (val as number | string) < (target as number | string);
     case "lte":
       return val !== null && val !== undefined && (val as number | string) <= (target as number | string);
+    case "like": {
+      if (typeof val !== "string" || typeof target !== "string") return false;
+      const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".");
+      return new RegExp(`^${escaped}$`).test(val);
+    }
     case "ilike": {
       if (typeof val !== "string" || typeof target !== "string") return false;
       const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".");
@@ -94,10 +99,9 @@ function projectRecord(
   return out;
 }
 
-function extractSinglePkLookup(
-  schema: TableSchema,
+function extractSingleEquality(
   where?: FilterGroup | FilterCondition[]
-): string | null {
+): { column: string; value: string } | null {
   if (!where) return null;
   const conditions = Array.isArray(where)
     ? where
@@ -107,10 +111,16 @@ function extractSinglePkLookup(
   if (conditions.length !== 1) return null;
   const first = conditions[0];
   if (!first || isFilterGroup(first)) return null;
-  if (first.column === schema.primaryKey && first.op === "eq" && first.value !== undefined) {
-    return String(first.value);
+  if (first.op === "eq" && first.value !== undefined && first.value !== null) {
+    return { column: first.column, value: String(first.value) };
   }
   return null;
+}
+
+function hasWhereConditions(where?: FilterGroup | FilterCondition[]): boolean {
+  if (!where) return false;
+  if (Array.isArray(where)) return where.length > 0;
+  return where.conditions.length > 0;
 }
 
 export interface SelectResult {
@@ -129,21 +139,67 @@ export class QueryEngine {
     query: SelectQuery = {}
   ): Promise<SelectResult> {
     const schema = await this.db.getSchema(drive, projectId, folders, tableName);
-    const pkLookup = extractSinglePkLookup(schema, query.where);
+    const singleEq = extractSingleEquality(query.where);
 
-    let matched: StoredRecord[];
-    if (pkLookup !== null) {
-      const rec = await this.db.readRecordByPk(drive, projectId, folders, tableName, pkLookup);
-      matched = rec ? [rec] : [];
-    } else {
-      const all = await this.db.readAllRecords(drive, projectId, folders, tableName);
-      const predicate = compilePredicate(query.where);
-      matched = all.filter(predicate);
+    // Fast-path 1: Primary Key index lookup
+    if (singleEq && singleEq.column === schema.primaryKey) {
+      const rec = await this.db.readRecordByPk(drive, projectId, folders, tableName, singleEq.value);
+      const matched = rec ? [rec] : [];
+      const offset = query.offset ?? 0;
+      const limit = query.limit ?? matched.length;
+      return {
+        records: matched.slice(offset, offset + limit).map((r) => projectRecord(r, query.columns)),
+        total: matched.length,
+      };
     }
 
+    // Fast-path 2: Unique column index lookup
+    if (
+      singleEq &&
+      schema.columns.some((c) => c.name === singleEq.column && c.unique)
+    ) {
+      const rec = await this.db.readRecordByUnique(
+        drive,
+        projectId,
+        folders,
+        tableName,
+        singleEq.column,
+        singleEq.value
+      );
+      const matched = rec ? [rec] : [];
+      const offset = query.offset ?? 0;
+      const limit = query.limit ?? matched.length;
+      return {
+        records: matched.slice(offset, offset + limit).map((r) => projectRecord(r, query.columns)),
+        total: matched.length,
+      };
+    }
+
+    // Fast-path 3: Direct page slice when no WHERE and no ORDER BY
+    const hasFilter = hasWhereConditions(query.where);
+    const hasOrder = Boolean(query.orderBy && query.orderBy.length > 0);
+    if (!hasFilter && !hasOrder && query.limit !== undefined) {
+      const slice = await this.db.readPageSlice(
+        drive,
+        projectId,
+        folders,
+        tableName,
+        query.offset ?? 0,
+        query.limit
+      );
+      return {
+        records: slice.records.map((r) => projectRecord(r, query.columns)),
+        total: slice.total,
+      };
+    }
+
+    // General path: bounded parallel page loading + filter + sort
+    const all = await this.db.readAllRecords(drive, projectId, folders, tableName);
+    const predicate = compilePredicate(query.where);
+    let matched = hasFilter ? all.filter(predicate) : all;
     const total = matched.length;
 
-    if (query.orderBy && query.orderBy.length > 0) {
+    if (hasOrder) {
       matched = [...matched].sort((a, b) => compareRecords(a, b, query.orderBy!));
     }
 
@@ -155,6 +211,34 @@ export class QueryEngine {
       records: sliced.map((r) => projectRecord(r, query.columns)),
       total,
     };
+  }
+
+  private async resolveTargetPks(
+    drive: DriveAdapter,
+    projectId: string,
+    folders: DriveProjectFolderIds,
+    tableName: string,
+    where?: FilterGroup | FilterCondition[]
+  ): Promise<string[] | undefined> {
+    const singleEq = extractSingleEquality(where);
+    if (!singleEq) return undefined;
+
+    const schema = await this.db.getSchema(drive, projectId, folders, tableName);
+    if (singleEq.column === schema.primaryKey) {
+      return [singleEq.value];
+    }
+    if (schema.columns.some((c) => c.name === singleEq.column && c.unique)) {
+      const pks = await this.db.resolvePksByUnique(
+        drive,
+        projectId,
+        folders,
+        tableName,
+        singleEq.column,
+        singleEq.value
+      );
+      return pks ?? undefined;
+    }
+    return undefined;
   }
 
   async insert(
@@ -179,7 +263,17 @@ export class QueryEngine {
     idempotencyKey?: string
   ): Promise<StoredRecord[]> {
     const predicate = compilePredicate(where);
-    return this.db.updateRecords(drive, projectId, folders, tableName, predicate, values, idempotencyKey);
+    const targetPks = await this.resolveTargetPks(drive, projectId, folders, tableName, where);
+    return this.db.updateRecords(
+      drive,
+      projectId,
+      folders,
+      tableName,
+      predicate,
+      values,
+      idempotencyKey,
+      targetPks
+    );
   }
 
   async delete(
@@ -191,6 +285,15 @@ export class QueryEngine {
     idempotencyKey?: string
   ): Promise<StoredRecord[]> {
     const predicate = compilePredicate(where);
-    return this.db.deleteRecords(drive, projectId, folders, tableName, predicate, idempotencyKey);
+    const targetPks = await this.resolveTargetPks(drive, projectId, folders, tableName, where);
+    return this.db.deleteRecords(
+      drive,
+      projectId,
+      folders,
+      tableName,
+      predicate,
+      idempotencyKey,
+      targetPks
+    );
   }
 }

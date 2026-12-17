@@ -16,7 +16,7 @@ import { DatabaseEngine } from "@storx/database-engine";
 import { FileSystemDriveAdapter, provisionProjectFolders } from "@storx/drive-adapter";
 import { QueryEngine } from "@storx/query-engine";
 import { StorageEngine } from "@storx/storage-engine";
-import { InMemoryCoordinator, TransactionManager } from "@storx/transaction-manager";
+import { BoundedLruCache, InMemoryCoordinator, TransactionManager } from "@storx/transaction-manager";
 
 describe("Auth Engine", () => {
   it("hashes and verifies passwords with scrypt", async () => {
@@ -118,6 +118,45 @@ describe("DatabaseEngine, QueryEngine & WAL Recovery", () => {
     const catalog = JSON.parse(catalogBuf.toString("utf8"));
     const pageFilesInDrive = await drive.listFiles(catalog.tables.users.pagesFolderId);
     expect(pageFilesInDrive.length).toBe(1);
+  });
+
+  it("enforces bounded LRU eviction, version-guard, and exposes cache hit metrics", () => {
+    const lru = new BoundedLruCache(2, 1024 * 1024);
+    lru.set("k1", { v: 1 }, 60, 2);
+    // Stale version 1 must not overwrite version 2
+    lru.set("k1", { v: 999 }, 60, 1);
+    expect(lru.get<{ v: number }>("k1")?.v).toBe(1);
+
+    lru.set("k2", { v: 2 }, 60, 1);
+    // Access k1 so k2 becomes LRU
+    expect(lru.get<{ v: number }>("k1")?.v).toBe(1);
+    // Insert k3 -> evicts k2
+    lru.set("k3", { v: 3 }, 60, 1);
+    expect(lru.get("k2")).toBeNull();
+    expect(lru.stats().evictions).toBe(1);
+  });
+
+  it("detects corrupted page checksums on uncached load", async () => {
+    const folders = await provisionProjectFolders(drive, "proj_chk", "Checksum Test");
+    await dbEngine.createTable(drive, "proj_chk", folders, {
+      name: "items",
+      primaryKey: "id",
+      columns: [
+        { name: "id", type: "uuid", nullable: false, unique: true },
+        { name: "title", type: "string", nullable: false },
+      ],
+    });
+    await queryEngine.insert(drive, "proj_chk", folders, "items", { title: "Valid" });
+    const details = await dbEngine.getTable(drive, "proj_chk", folders, "items");
+    const pageFileId = details.manifest.pages[0]!.driveFileId;
+
+    // Tamper with page content on Drive and clear cache
+    await drive.updateFile(pageFileId, JSON.stringify({ tampered: true }), "application/json");
+    await coordinator.invalidatePrefix("db:proj_chk:");
+
+    await expect(
+      queryEngine.select(drive, "proj_chk", folders, "items", { limit: 10, offset: 0 })
+    ).rejects.toThrow(/checksum mismatch/);
   });
 
   it("enforces unique constraints and idempotency keys", async () => {

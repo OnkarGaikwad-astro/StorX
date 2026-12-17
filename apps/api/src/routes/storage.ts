@@ -140,6 +140,45 @@ export function registerStorageRoutes(app: FastifyInstance, ctx: AppContext): vo
     return handleListFiles(undefined, bucket, request);
   });
 
+  const handleGetFileMeta = async (
+    projectId: string | undefined,
+    bucket: string,
+    fileId: string,
+    request: any
+  ) => {
+    const access = await requireProjectAccess(ctx, request, projectId);
+    const { drive } = await resolveDriveForDeveloper(
+      ctx,
+      access.developerId,
+      access.project.storage_mode
+    );
+    const { entry } = await ctx.storageEngine.getFile(
+      drive,
+      access.project.id,
+      access.project.drive_folder_ids!,
+      bucket,
+      fileId
+    );
+    return ok(entry);
+  };
+
+  app.get(
+    "/api/v1/projects/:projectId/storage/buckets/:bucket/files/:fileId",
+    async (request) => {
+      const { projectId, bucket, fileId } = request.params as {
+        projectId: string;
+        bucket: string;
+        fileId: string;
+      };
+      return handleGetFileMeta(projectId, bucket, fileId, request);
+    }
+  );
+
+  app.get("/api/v1/sdk/storage/buckets/:bucket/files/:fileId", async (request) => {
+    const { bucket, fileId } = request.params as { bucket: string; fileId: string };
+    return handleGetFileMeta(undefined, bucket, fileId, request);
+  });
+
   const handleUpload = async (
     projectId: string | undefined,
     bucket: string,

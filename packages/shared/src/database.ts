@@ -47,6 +47,7 @@ export interface ManifestPageEntry {
   version: number;
   recordCount: number;
   byteSize: number;
+  checksum?: string;
 }
 
 export interface TableManifest {
@@ -86,6 +87,7 @@ export type FilterOperator =
   | "in"
   | "is_null"
   | "is_not_null"
+  | "like"
   | "ilike";
 
 export interface FilterCondition {
