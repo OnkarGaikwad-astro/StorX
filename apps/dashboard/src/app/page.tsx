@@ -81,8 +81,10 @@ export default function LandingPage() {
       </header>
 
       {/* Hero */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-20 pb-16">
-        <div className="max-w-3xl animate-fade-up">
+      <section className="relative overflow-hidden max-w-6xl mx-auto px-4 sm:px-6 pt-20 pb-16">
+        <div className="absolute -left-16 top-6 w-64 h-64 bg-[var(--accent-soft)] liquid-orb" />
+        <div className="absolute right-8 bottom-0 w-72 h-72 bg-[var(--secondary-soft)] liquid-orb-delayed" />
+        <div className="relative z-10 max-w-3xl animate-fade-up">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-surface text-xs text-textSecondary mb-6 animate-float">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />

@@ -95,8 +95,8 @@ export function DriveSyncBar({ active, label }: { active: boolean; label?: strin
         <Loader2 className="w-3.5 h-3.5 text-accent animate-spin shrink-0" />
         <span>{label || "Syncing with Google Drive..."}</span>
       </div>
-      <div className="h-0.5 w-full bg-border overflow-hidden">
-        <div className="h-full bg-accent progress-bar-indeterminate" />
+      <div className="h-1 w-full bg-border overflow-hidden">
+        <div className="h-full liquid-progress progress-bar-indeterminate rounded-full" />
       </div>
     </div>
   );

@@ -135,8 +135,10 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
         )}
 
         {/* Animated AMOLED / Glass Hero Banner */}
-        <div className="p-5 rounded-[18px] amoled-hero border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
-          <div className="flex items-center gap-3.5">
+        <div className="relative overflow-hidden p-5 rounded-[18px] amoled-hero border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+          <div className="absolute -left-10 -top-10 w-44 h-44 bg-[var(--accent-soft)] liquid-orb" />
+          <div className="absolute -right-8 -bottom-10 w-48 h-48 bg-[var(--secondary-soft)] liquid-orb-delayed" />
+          <div className="relative z-10 flex items-center gap-3.5">
             <img
               src="/logo.svg"
               alt="StorX"
@@ -157,7 +159,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative z-10 flex items-center gap-2 flex-wrap">
             <Link
               href="/docs"
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-elevated border border-border hover:border-accent transition-all"
@@ -410,7 +412,7 @@ const { data } = await storx.from("notes").select("*").limit(10);`;
 
               <div className="h-1.5 w-full rounded-full bg-elevated overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-accent transition-all duration-700 ease-out"
+                  className="h-full rounded-full liquid-progress transition-all duration-700 ease-out"
                   style={{ width: `${setupPct}%` }}
                 />
               </div>
