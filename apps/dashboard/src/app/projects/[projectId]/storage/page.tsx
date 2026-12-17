@@ -7,15 +7,18 @@ import {
   Edit3,
   Eye,
   FolderOpen,
+  Globe,
   HardDrive,
   Link2,
+  Loader2,
+  Lock,
   Plus,
   Search,
   Trash2,
   Upload,
 } from "lucide-react";
-import { AppShell, EmptyState, StatusBadge, StorXLoader, SyncPill } from "@/components/Shell";
-import { API_URL, apiFetch, getAuthToken, getCached, Project, StorageBucket, StorageFile } from "@/lib/api";
+import { AppShell, DriveSyncBar, EmptyState, StatusBadge, StorXLoader, SyncPill } from "@/components/Shell";
+import { API_URL, apiFetch, getAuthToken, getCached, invalidateApiCache, Project, StorageBucket, StorageFile } from "@/lib/api";
 
 export default function StorageExplorerPage() {
   const params = useParams<{ projectId: string }>();
@@ -59,6 +62,11 @@ export default function StorageExplorerPage() {
 
   const [signedNotice, setSignedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [creatingBucket, setCreatingBucket] = useState(false);
+  const [togglingBucket, setTogglingBucket] = useState(false);
+  const [deletingBucket, setDeletingBucket] = useState(false);
+  const [busyFileAction, setBusyFileAction] = useState<string | null>(null);
+  const [executingLabel, setExecutingLabel] = useState<string | null>(null);
 
   const loadBuckets = useCallback(async () => {
     try {
@@ -109,34 +117,55 @@ export default function StorageExplorerPage() {
 
   const handleCreateBucket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingBucket) return;
     setError(null);
+    setCreatingBucket(true);
+    setExecutingLabel(`Creating bucket "${newBucketName.trim()}" in Google Drive...`);
     try {
-      await apiFetch(`/api/v1/projects/${projectId}/storage/buckets`, {
-        method: "POST",
-        body: JSON.stringify({ name: newBucketName.trim(), public: newBucketPublic }),
-      });
-      const created = newBucketName.trim();
+      const createdBucket = await apiFetch<StorageBucket>(
+        `/api/v1/projects/${projectId}/storage/buckets`,
+        {
+          method: "POST",
+          body: JSON.stringify({ name: newBucketName.trim(), public: newBucketPublic }),
+        }
+      );
+      invalidateApiCache(`/api/v1/projects/${projectId}/storage/buckets`);
+      setBuckets((prev) => [...prev, createdBucket]);
       setNewBucketName("");
       setShowCreateBucket(false);
-      await loadBuckets();
-      setSelectedBucket(created);
+      setSelectedBucket(createdBucket.name);
+      setSignedNotice(`Bucket "${createdBucket.name}" created.`);
+      setTimeout(() => setSignedNotice(null), 3000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create bucket");
+    } finally {
+      setCreatingBucket(false);
+      setExecutingLabel(null);
     }
   };
 
   const handleDeleteBucket = async (bucketName: string) => {
+    if (deletingBucket) return;
     if (!confirm(`Delete bucket "${bucketName}" and all its files from Drive?`)) return;
     setError(null);
+    setDeletingBucket(true);
+    setExecutingLabel(`Deleting bucket "${bucketName}" from Google Drive...`);
     try {
       await apiFetch(
         `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(bucketName)}`,
         { method: "DELETE" }
       );
-      setSelectedBucket(null);
-      await loadBuckets();
+      invalidateApiCache(`/api/v1/projects/${projectId}/storage/buckets`);
+      setBuckets((prev) => {
+        const remaining = prev.filter((b) => b.name !== bucketName);
+        setSelectedBucket(remaining[0]?.name ?? null);
+        return remaining;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete bucket");
+    } finally {
+      setDeletingBucket(false);
+      setExecutingLabel(null);
     }
   };
 
@@ -179,6 +208,8 @@ export default function StorageExplorerPage() {
     e.preventDefault();
     if (!renamingFile || !selectedBucket) return;
     setError(null);
+    setBusyFileAction(`rename:${renamingFile.id}`);
+    setExecutingLabel(`Renaming ${renamingFile.name}...`);
     try {
       await apiFetch(
         `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${renamingFile.id}`,
@@ -188,40 +219,76 @@ export default function StorageExplorerPage() {
       await loadFiles();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Rename failed");
+    } finally {
+      setBusyFileAction(null);
+      setExecutingLabel(null);
     }
   };
 
   const handlePreview = async (file: StorageFile) => {
     if (!selectedBucket) return;
-    const token = getAuthToken();
-    const res = await fetch(
-      `${API_URL}/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${file.id}/download`,
-      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
-    );
-    const blob = await res.blob();
-    if (file.mimeType.startsWith("image/")) {
-      setPreview({ file, url: URL.createObjectURL(blob) });
-    } else if (file.mimeType.startsWith("text/") || file.mimeType === "application/json") {
-      setPreview({ file, text: await blob.text() });
-    } else {
-      setError(`Preview not supported for ${file.mimeType}. Use Download instead.`);
+    setBusyFileAction(`preview:${file.id}`);
+    setExecutingLabel(`Loading preview for ${file.name}...`);
+    try {
+      const token = getAuthToken();
+      const res = await fetch(
+        `${API_URL}/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${file.id}/download`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+      const blob = await res.blob();
+      if (file.mimeType.startsWith("image/")) {
+        setPreview({ file, url: URL.createObjectURL(blob) });
+      } else if (file.mimeType.startsWith("text/") || file.mimeType === "application/json") {
+        setPreview({ file, text: await blob.text() });
+      } else {
+        setError(`Preview not supported for ${file.mimeType}. Use Download instead.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Preview failed");
+    } finally {
+      setBusyFileAction(null);
+      setExecutingLabel(null);
     }
   };
 
   const handleToggleBucketPublic = async () => {
-    if (!activeBucket) return;
+    if (!activeBucket || togglingBucket) return;
+    const targetName = activeBucket.name;
+    const nextPublic = !activeBucket.public;
     setError(null);
+    setTogglingBucket(true);
+    setExecutingLabel(
+      `Updating "${targetName}" to ${nextPublic ? "Public" : "Private"} in Google Drive...`
+    );
+    // Optimistically flip state so the UI responds immediately
+    setBuckets((prev) =>
+      prev.map((b) => (b.name === targetName ? { ...b, public: nextPublic } : b))
+    );
     try {
-      await apiFetch(
-        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(activeBucket.name)}`,
+      const updated = await apiFetch<StorageBucket>(
+        `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(targetName)}`,
         {
           method: "PATCH",
-          body: JSON.stringify({ public: !activeBucket.public }),
+          body: JSON.stringify({ public: nextPublic }),
         }
       );
-      await loadBuckets();
+      invalidateApiCache(`/api/v1/projects/${projectId}/storage/buckets`);
+      setBuckets((prev) =>
+        prev.map((b) => (b.name === targetName ? updated : b))
+      );
+      setSignedNotice(
+        `Bucket "${targetName}" is now ${updated.public ? "Public (constant URLs enabled)" : "Private (signed URLs required)"}.`
+      );
+      setTimeout(() => setSignedNotice(null), 3500);
     } catch (err) {
+      // Roll back optimistic state on error
+      setBuckets((prev) =>
+        prev.map((b) => (b.name === targetName ? { ...b, public: !nextPublic } : b))
+      );
       setError(err instanceof Error ? err.message : "Failed to update bucket visibility");
+    } finally {
+      setTogglingBucket(false);
+      setExecutingLabel(null);
     }
   };
 
@@ -235,6 +302,8 @@ export default function StorageExplorerPage() {
 
   const handleSignUrl = async (fileId: string) => {
     if (!selectedBucket) return;
+    setBusyFileAction(`sign:${fileId}`);
+    setExecutingLabel("Generating 5-minute signed URL...");
     try {
       const res = await apiFetch<{ signedUrl: string; expiresAt: string }>(
         `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${fileId}/sign`,
@@ -245,27 +314,41 @@ export default function StorageExplorerPage() {
       setTimeout(() => setSignedNotice(null), 4000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create signed URL");
+    } finally {
+      setBusyFileAction(null);
+      setExecutingLabel(null);
     }
   };
 
   const handleDownload = async (file: StorageFile) => {
     if (!selectedBucket) return;
-    const token = getAuthToken();
-    const res = await fetch(
-      `${API_URL}/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${file.id}/download`,
-      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
-    );
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file.name;
-    a.click();
-    URL.revokeObjectURL(url);
+    setBusyFileAction(`download:${file.id}`);
+    setExecutingLabel(`Downloading ${file.name} from Google Drive...`);
+    try {
+      const token = getAuthToken();
+      const res = await fetch(
+        `${API_URL}/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${file.id}/download`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Download failed");
+    } finally {
+      setBusyFileAction(null);
+      setExecutingLabel(null);
+    }
   };
 
   const handleDeleteFile = async (fileId: string) => {
     if (!selectedBucket || !confirm("Delete this file from Drive?")) return;
+    setBusyFileAction(`delete:${fileId}`);
+    setExecutingLabel("Deleting file from Google Drive...");
     try {
       await apiFetch(
         `/api/v1/projects/${projectId}/storage/buckets/${encodeURIComponent(selectedBucket)}/files/${fileId}`,
@@ -274,6 +357,9 @@ export default function StorageExplorerPage() {
       await loadFiles();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setBusyFileAction(null);
+      setExecutingLabel(null);
     }
   };
 
@@ -289,13 +375,17 @@ export default function StorageExplorerPage() {
 
   return (
     <AppShell projectId={projectId} projectName={project?.name} title="Storage Explorer">
+      <DriveSyncBar
+        active={Boolean(executingLabel || uploading)}
+        label={executingLabel || (uploading ? "Uploading file to Google Drive..." : undefined)}
+      />
       {error && (
-        <div className="mb-4 p-3 rounded-lg border border-danger/40 bg-danger/10 text-xs text-danger">
+        <div className="mb-4 p-3 rounded-lg border border-danger/40 bg-danger/10 text-xs text-danger animate-fade-up">
           {error}
         </div>
       )}
       {signedNotice && (
-        <div className="mb-4 p-3 rounded-lg border border-success/40 bg-success/10 text-xs text-success">
+        <div className="mb-4 p-3 rounded-lg border border-success/40 bg-success/10 text-xs text-success animate-fade-up">
           {signedNotice}
         </div>
       )}
@@ -338,9 +428,11 @@ export default function StorageExplorerPage() {
               </label>
               <button
                 type="submit"
-                className="w-full py-1.5 rounded-lg bg-accent text-white text-xs font-medium"
+                disabled={creatingBucket}
+                className="w-full py-1.5 rounded-lg bg-accent text-white text-xs font-medium inline-flex items-center justify-center gap-1.5"
               >
-                Create Bucket
+                {creatingBucket && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {creatingBucket ? "Creating..." : "Create Bucket"}
               </button>
             </form>
           )}
@@ -391,11 +483,30 @@ export default function StorageExplorerPage() {
                   <SyncPill active={loadingFiles && files.length > 0} label="Syncing" />
                   {activeBucket && (
                     <button
+                      type="button"
+                      disabled={togglingBucket}
                       onClick={handleToggleBucketPublic}
-                      className="px-2.5 py-1 rounded-full border border-border bg-elevated text-[11px] font-semibold hover:border-accent transition-all"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold transition-all ${
+                        togglingBucket
+                          ? "border-accent bg-[var(--accent-soft)] text-accent"
+                          : activeBucket.public
+                            ? "border-success/40 bg-success/10 text-success hover:border-success"
+                            : "border-border bg-elevated text-textPrimary hover:border-accent"
+                      }`}
                       title="Toggle public/private bucket"
                     >
-                      {activeBucket.public ? "Public (Switch to Private)" : "Private (Make Public for Constant URLs)"}
+                      {togglingBucket ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : activeBucket.public ? (
+                        <Globe className="w-3 h-3" />
+                      ) : (
+                        <Lock className="w-3 h-3" />
+                      )}
+                      {togglingBucket
+                        ? `Saving ${activeBucket.public ? "Public" : "Private"}...`
+                        : activeBucket.public
+                          ? "Public (Switch to Private)"
+                          : "Private (Make Public for Constant URLs)"}
                     </button>
                   )}
                 </div>
@@ -411,9 +522,11 @@ export default function StorageExplorerPage() {
                     />
                   </div>
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-medium cursor-pointer hover:opacity-90">
-                    <Upload className="w-3.5 h-3.5" /> {uploading ? "Uploading..." : "Upload File"}
+                    {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    {uploading ? "Uploading..." : "Upload File"}
                     <input
                       type="file"
+                      disabled={uploading}
                       className="hidden"
                       onChange={(e) => {
                         const f = e.target.files?.[0];
@@ -422,11 +535,13 @@ export default function StorageExplorerPage() {
                     />
                   </label>
                   <button
+                    type="button"
+                    disabled={deletingBucket}
                     onClick={() => handleDeleteBucket(selectedBucket)}
                     className="p-1.5 rounded-lg border border-border text-textSecondary hover:text-danger"
                     title="Delete bucket"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    {deletingBucket ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                   </button>
                 </div>
               </div>
@@ -483,9 +598,15 @@ export default function StorageExplorerPage() {
                               f.mimeType === "application/json") && (
                               <button
                                 onClick={() => handlePreview(f)}
+                                disabled={busyFileAction === `preview:${f.id}`}
                                 className="inline-flex items-center gap-1 text-textPrimary hover:underline"
                               >
-                                <Eye className="w-3.5 h-3.5" /> Preview
+                                {busyFileAction === `preview:${f.id}` ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}{" "}
+                                Preview
                               </button>
                             )}
                             <button
@@ -508,23 +629,40 @@ export default function StorageExplorerPage() {
                             ) : (
                               <button
                                 onClick={() => handleSignUrl(f.id)}
+                                disabled={busyFileAction === `sign:${f.id}`}
                                 className="inline-flex items-center gap-1 text-accent hover:underline"
                                 title="Copy 5-minute signed URL (make bucket Public for a constant URL)"
                               >
-                                <Link2 className="w-3.5 h-3.5" /> Sign (5m)
+                                {busyFileAction === `sign:${f.id}` ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Link2 className="w-3.5 h-3.5" />
+                                )}{" "}
+                                Sign (5m)
                               </button>
                             )}
                             <button
                               onClick={() => handleDownload(f)}
+                              disabled={busyFileAction === `download:${f.id}`}
                               className="inline-flex items-center gap-1 text-textPrimary hover:underline"
                             >
-                              <Download className="w-3.5 h-3.5" /> Download
+                              {busyFileAction === `download:${f.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5" />
+                              )}{" "}
+                              Download
                             </button>
                             <button
                               onClick={() => handleDeleteFile(f.id)}
+                              disabled={busyFileAction === `delete:${f.id}`}
                               className="inline-flex items-center gap-1 text-danger hover:underline"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {busyFileAction === `delete:${f.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
                             </button>
                           </td>
                         </tr>

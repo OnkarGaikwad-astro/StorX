@@ -123,6 +123,29 @@ html.dark body {
   animation: progressSlide 1.2s ease-in-out infinite;
 }
 
+/* Tactile press feedback on all buttons & interactive labels */
+button,
+[role="button"],
+label.cursor-pointer {
+  transition:
+    transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active,
+label.cursor-pointer:active {
+  transform: scale(0.96);
+}
+
+button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 /* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
