@@ -132,9 +132,12 @@ let cachedVercelServer: Promise<BuiltServer> | null = null;
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const origin = typeof req.headers.origin === "string" ? req.headers.origin : "*";
   res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Credentials", "true");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,x-api-key");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
 
   if (req.method === "OPTIONS") {
     res.statusCode = 204;

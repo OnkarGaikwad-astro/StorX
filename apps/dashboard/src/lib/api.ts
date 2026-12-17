@@ -96,7 +96,16 @@ export async function apiFetch<T>(
 
   const method = (init.method ?? "GET").toUpperCase();
   const res = await fetch(`${API_URL}${path}`, { ...init, headers });
-  const json = (await res.json()) as ApiEnvelope<T>;
+  const rawText = await res.text();
+  let json: ApiEnvelope<T> | null = null;
+  if (rawText) {
+    try {
+      json = JSON.parse(rawText) as ApiEnvelope<T>;
+    } catch {
+      json = null;
+    }
+  }
+
   if (res.status === 401 && typeof window !== "undefined") {
     const p = window.location.pathname;
     if (p !== "/login" && p !== "/register") {
@@ -105,15 +114,32 @@ export async function apiFetch<T>(
       window.location.href = "/login";
     }
   }
-  if (!res.ok || json.error) {
-    throw new Error(json.error?.message || `Request failed (${res.status})`);
+  if (!res.ok || json?.error) {
+    throw new Error(json?.error?.message || `Request failed (${res.status})`);
+  }
+  if (!json) {
+    return undefined as T;
   }
   if (method === "GET") {
     setCached(path, json.data as T);
   } else {
-    // Invalidate cached GETs for the same project/resource on any mutation
+    // Invalidate cached GETs for the same project/resource (and projects list if project mutated)
     const projectMatch = path.match(/^(\/api\/v1\/projects\/[^/]+)/);
-    invalidateApiCache(projectMatch ? projectMatch[1] : undefined);
+    if (projectMatch) {
+      invalidateApiCache(projectMatch[1]);
+      if (path === projectMatch[1]) {
+        memCache.delete("/api/v1/projects");
+        if (typeof window !== "undefined") {
+          try {
+            sessionStorage.removeItem("storx_cache:/api/v1/projects");
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } else {
+      invalidateApiCache();
+    }
   }
   return json.data as T;
 }
