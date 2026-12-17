@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -249,6 +249,13 @@ export function AppShell({
   const [profile, setProfile] = useState<DeveloperProfile | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const navContainerRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const [pillStyle, setPillStyle] = useState<{ left: number; width: number; opacity: number }>({
+    left: 0,
+    width: 0,
+    opacity: 0,
+  });
 
   useEffect(() => {
     setPendingHref(null);
@@ -327,6 +334,28 @@ export function AppShell({
   };
 
   const navItems = projectNav.length > 0 ? projectNav : globalNav;
+  const activeTabHref = pendingHref ?? pathname;
+
+  useEffect(() => {
+    const updatePill = () => {
+      const container = navContainerRef.current;
+      const activeEl = tabRefs.current[activeTabHref];
+      if (!container || !activeEl) {
+        setPillStyle((prev) => (prev.opacity === 0 ? prev : { ...prev, opacity: 0 }));
+        return;
+      }
+      const cRect = container.getBoundingClientRect();
+      const aRect = activeEl.getBoundingClientRect();
+      setPillStyle({
+        left: aRect.left - cRect.left,
+        width: aRect.width,
+        opacity: 1,
+      });
+    };
+    updatePill();
+    window.addEventListener("resize", updatePill);
+    return () => window.removeEventListener("resize", updatePill);
+  }, [activeTabHref, navItems.length]);
   const initials = profile?.name
     ? profile.name
         .split(" ")
@@ -363,22 +392,38 @@ export function AppShell({
             </Link>
           </div>
 
-          {/* Center Pill Links */}
-          <div className="hidden md:flex items-center space-x-1">
+          {/* Center Apple Liquid Glass Pill Links */}
+          <div
+            ref={navContainerRef}
+            className="relative hidden md:flex items-center p-1 rounded-full border border-border bg-elevated/45 backdrop-blur-xl shadow-inner"
+          >
+            <div
+              aria-hidden="true"
+              className="apple-liquid-pill absolute top-1 bottom-1 rounded-full pointer-events-none"
+              style={{
+                left: 0,
+                transform: `translateX(${pillStyle.left}px)`,
+                width: `${pillStyle.width}px`,
+                opacity: pillStyle.opacity,
+              }}
+            />
             {navItems.map((item) => {
-              const active = (pendingHref ?? pathname) === item.href;
+              const active = activeTabHref === item.href;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  ref={(el) => {
+                    tabRefs.current[item.href] = el;
+                  }}
                   prefetch={true}
                   onClick={() => {
                     if (pathname !== item.href) setPendingHref(item.href);
                   }}
-                  className={`px-4 py-2 text-[13px] font-medium rounded-full transition-all ${
+                  className={`relative z-10 px-4 py-1.5 text-[13px] font-medium rounded-full transition-colors duration-200 ${
                     active
-                      ? "bg-elevated text-textPrimary shadow-sm"
-                      : "text-textSecondary hover:text-textPrimary hover:bg-elevated/70"
+                      ? "text-textPrimary font-semibold"
+                      : "text-textSecondary hover:text-textPrimary"
                   }`}
                 >
                   {item.label}
@@ -580,7 +625,9 @@ export function AppShell({
         </div>
       )}
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-5 py-6 animate-fade-up">{children}</main>
+      <main key={pathname} className="flex-1 max-w-6xl w-full mx-auto px-5 py-6 animate-liquid-page">
+        {children}
+      </main>
     </div>
   );
 }

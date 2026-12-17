@@ -3,10 +3,24 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, Check, Loader2, Plug, RefreshCw, RotateCcw } from "lucide-react";
-import { AppShell, LoadingSkeleton, StatusBadge } from "@/components/Shell";
-import { useTheme } from "@/components/ThemeProvider";
-import { apiFetch, DeveloperProfile, getAuthToken, Workspace } from "@/lib/api";
+import { Camera, Check, Loader2, Moon, Palette, Plug, RefreshCw, RotateCcw, Sparkles, Sun, Trash2, Zap } from "lucide-react";
+import { AppShell, LoadingSkeleton, SpotlightCard, StatusBadge } from "@/components/Shell";
+import { AccentTheme, GlassIntensity, useTheme } from "@/components/ThemeProvider";
+import { API_URL, apiFetch, DeveloperProfile, getAuthToken, invalidateApiCache, Workspace } from "@/lib/api";
+
+const ACCENT_THEMES: Array<{
+  id: AccentTheme;
+  name: string;
+  swatch: string;
+  secondary: string;
+}> = [
+  { id: "ocean", name: "Ocean Cyan", swatch: "#38bdf8", secondary: "#34d399" },
+  { id: "emerald", name: "Emerald Mint", swatch: "#34d399", secondary: "#38bdf8" },
+  { id: "violet", name: "Royal Violet", swatch: "#a78bfa", secondary: "#f472b6" },
+  { id: "amber", name: "Solar Amber", swatch: "#fbbf24", secondary: "#34d399" },
+  { id: "rose", name: "Crimson Rose", swatch: "#fb7185", secondary: "#a78bfa" },
+  { id: "monochrome", name: "Monochrome", swatch: "#e4e4e7", secondary: "#71717a" },
+];
 
 async function resizeImageToDataUrl(file: File, size = 256): Promise<string> {
   const bitmap = await createImageBitmap(file);
@@ -23,7 +37,18 @@ async function resizeImageToDataUrl(file: File, size = 256): Promise<string> {
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { theme, toggleTheme } = useTheme();
+  const {
+    theme,
+    setTheme,
+    accentTheme,
+    setAccentTheme,
+    glassIntensity,
+    setGlassIntensity,
+    reduceMotion,
+    setReduceMotion,
+    compactMode,
+    setCompactMode,
+  } = useTheme();
   const [profile, setProfile] = useState<DeveloperProfile | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [newWsName, setNewWsName] = useState("");
@@ -288,17 +313,175 @@ export default function SettingsPage() {
           </form>
         </div>
 
-        {/* Theme Card */}
-        <div className="p-5 rounded-[14px] border border-border bg-surface flex items-center justify-between">
+        {/* Appearance & Color Themes Card */}
+        <SpotlightCard className="p-5 space-y-5">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-accent" />
+              <div>
+                <h2 className="text-sm font-semibold">Appearance &amp; Color Themes</h2>
+                <p className="text-[11px] text-textSecondary">
+                  Customize base mode, accent palette, liquid glass blur, and motion physics
+                </p>
+              </div>
+            </div>
+            <StatusBadge status="success" label="Live Preview" />
+          </div>
+
+          {/* Base Mode */}
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-textSecondary block">Base Surface Mode</label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setTheme("dark")}
+                className={`p-3 rounded-[12px] border text-left flex items-center gap-3 transition-all ${
+                  theme === "dark"
+                    ? "border-accent bg-[var(--accent-soft)]"
+                    : "border-border bg-elevated/40 hover:border-accent/60"
+                }`}
+              >
+                <div className="w-8 h-8 rounded-lg bg-black border border-white/20 flex items-center justify-center shrink-0">
+                  <Moon className="w-4 h-4 text-white" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold">AMOLED Black</div>
+                  <div className="text-[10px] text-textSecondary">Pure #000000 OLED dark</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTheme("light")}
+                className={`p-3 rounded-[12px] border text-left flex items-center gap-3 transition-all ${
+                  theme === "light"
+                    ? "border-accent bg-[var(--accent-soft)]"
+                    : "border-border bg-elevated/40 hover:border-accent/60"
+                }`}
+              >
+                <div className="w-8 h-8 rounded-lg bg-[#f6f6e9] border border-[#3a6d8c]/30 flex items-center justify-center shrink-0">
+                  <Sun className="w-4 h-4 text-[#3a6d8c]" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold">Ocean Coast</div>
+                  <div className="text-[10px] text-textSecondary">High-contrast daylight</div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Accent Color Themes */}
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-textSecondary block">Accent Color Theme</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {ACCENT_THEMES.map((item) => {
+                const selected = accentTheme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setAccentTheme(item.id)}
+                    className={`p-2.5 rounded-[12px] border flex items-center justify-between gap-2 text-left transition-all ${
+                      selected
+                        ? "border-accent bg-[var(--accent-soft)] shadow-sm"
+                        : "border-border bg-elevated/40 hover:border-accent/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-5 h-5 rounded-full shrink-0 border border-white/25 shadow-sm"
+                        style={{
+                          background: `linear-gradient(135deg, ${item.swatch}, ${item.secondary})`,
+                        }}
+                      />
+                      <span className="text-xs font-medium truncate">{item.name}</span>
+                    </div>
+                    {selected && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Liquid Glass Intensity */}
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-textSecondary flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-accent" /> Liquid Glass Blur
+            </label>
+            <div className="grid grid-cols-3 gap-2 p-1 rounded-full bg-elevated/60 border border-border">
+              {(["minimal", "standard", "ultra"] as GlassIntensity[]).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => setGlassIntensity(level)}
+                  className={`py-1.5 rounded-full text-xs font-semibold capitalize transition-all ${
+                    glassIntensity === level
+                      ? "bg-surface text-textPrimary shadow-sm border border-border"
+                      : "text-textSecondary hover:text-textPrimary"
+                  }`}
+                >
+                  {level === "ultra" ? "Ultra Apple" : level}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Motion & Density Toggles */}
+          <div className="grid sm:grid-cols-2 gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => setReduceMotion(!reduceMotion)}
+              className="p-3 rounded-[12px] border border-border bg-elevated/40 hover:border-accent flex items-center justify-between text-left"
+            >
+              <div>
+                <div className="text-xs font-semibold flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-accent" /> Liquid Animations
+                </div>
+                <div className="text-[11px] text-textSecondary">
+                  {reduceMotion ? "Reduced motion active" : "Spring & glass transitions on"}
+                </div>
+              </div>
+              <StatusBadge
+                status={reduceMotion ? "neutral" : "success"}
+                label={reduceMotion ? "Off" : "On"}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCompactMode(!compactMode)}
+              className="p-3 rounded-[12px] border border-border bg-elevated/40 hover:border-accent flex items-center justify-between text-left"
+            >
+              <div>
+                <div className="text-xs font-semibold">Interface Density</div>
+                <div className="text-[11px] text-textSecondary">
+                  {compactMode ? "Compact spacing" : "Comfortable spacing"}
+                </div>
+              </div>
+              <StatusBadge
+                status={compactMode ? "warning" : "neutral"}
+                label={compactMode ? "Compact" : "Default"}
+              />
+            </button>
+          </div>
+        </SpotlightCard>
+
+        {/* Developer & Cache Controls */}
+        <div className="p-5 rounded-[14px] border border-border bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold">Appearance</h2>
-            <p className="text-xs text-textSecondary">Current theme: {theme}</p>
+            <h2 className="text-sm font-semibold">Client Cache &amp; API</h2>
+            <p className="text-xs text-textSecondary font-mono mt-0.5">{API_URL}</p>
           </div>
           <button
-            onClick={toggleTheme}
-            className="px-4 py-2 rounded-full bg-elevated border border-border text-xs font-semibold hover:border-accent transition-all"
+            type="button"
+            onClick={() => {
+              invalidateApiCache();
+              setNotice("Local dashboard cache cleared.");
+              setTimeout(() => setNotice(null), 2500);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-elevated border border-border hover:border-accent text-xs font-semibold"
           >
-            Switch to {theme === "dark" ? "Light" : "Dark"} Mode
+            <Trash2 className="w-3.5 h-3.5 text-accent" /> Clear Local Cache
           </button>
         </div>
       </div>
