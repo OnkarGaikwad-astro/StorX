@@ -6,6 +6,68 @@ import { ok, StorXError } from "@storx/shared";
 import { loginSchema, registerSchema } from "@storx/validators";
 import { AppContext } from "../context.js";
 import { requireDeveloper } from "../middleware/auth.js";
+import { OAuthService } from "../services/oauth.service.js";
+
+export async function signInWithGoogleUser(
+  ctx: AppContext,
+  input: { email: string; name?: string | null; avatarUrl?: string | null }
+): Promise<{ token: string; developer: { id: string; email: string; name: string } }> {
+  const email = input.email.toLowerCase().trim();
+  const displayName = (input.name?.trim() || email.split("@")[0] || "Developer").slice(0, 120);
+
+  const existing = await ctx.db.query<{
+    id: string;
+    email: string;
+    name: string;
+    avatar_url: string | null;
+  }>(`SELECT id, email, name, avatar_url FROM developers WHERE email = $1`, [email]);
+
+  let developerId: string;
+  let finalName: string;
+
+  if (existing.rows[0]) {
+    developerId = existing.rows[0].id;
+    finalName = existing.rows[0].name;
+    if (input.avatarUrl && !existing.rows[0].avatar_url) {
+      await ctx.db.query(
+        `UPDATE developers SET avatar_url = $1, updated_at = NOW() WHERE id = $2`,
+        [input.avatarUrl, developerId]
+      );
+    }
+  } else {
+    developerId = crypto.randomUUID();
+    finalName = displayName;
+    const workspaceId = crypto.randomUUID();
+    const randomPassHash = await hashPassword(crypto.randomBytes(32).toString("hex"));
+
+    await ctx.db.query(
+      `INSERT INTO developers (id, email, name, password_hash, avatar_url)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [developerId, email, finalName, randomPassHash, input.avatarUrl ?? null]
+    );
+    await ctx.db.query(
+      `INSERT INTO workspaces (id, owner_id, name) VALUES ($1, $2, $3)`,
+      [workspaceId, developerId, `${finalName}'s Workspace`]
+    );
+  }
+
+  const sessionId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await ctx.db.query(
+    `INSERT INTO sessions (id, developer_id, expires_at) VALUES ($1, $2, $3)`,
+    [sessionId, developerId, expiresAt]
+  );
+
+  const token = await signDeveloperJwt(
+    { sub: developerId, email, name: finalName, sessionId },
+    ctx.config.JWT_SECRET
+  );
+
+  return {
+    token,
+    developer: { id: developerId, email, name: finalName },
+  };
+}
 
 const updateProfileSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -58,6 +120,16 @@ async function syncMissingGoogleAvatar(
 }
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const oauthService = new OAuthService(ctx.config, ctx.coordinator);
+
+  app.get("/api/v1/auth/google", async () => {
+    if (!oauthService.isConfigured()) {
+      return ok({ configured: false, authUrl: null });
+    }
+    const { authUrl } = await oauthService.createLoginAuthorizationUrl();
+    return ok({ configured: true, authUrl });
+  });
+
   app.post("/api/v1/auth/register", async (request, reply) => {
     const body = registerSchema.parse(request.body);
     const email = body.email.toLowerCase().trim();

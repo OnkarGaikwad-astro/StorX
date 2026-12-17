@@ -9,10 +9,11 @@ const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 export const STORX_DRIVE_SCOPE =
   "https://www.googleapis.com/auth/drive.file openid email profile";
+export const STORX_LOGIN_SCOPE = "openid email profile";
 
 export interface OAuthStatePayload {
   developerId: string;
-  operation: "connect" | "reconnect";
+  operation: "connect" | "reconnect" | "login";
   codeVerifier: string;
   createdAt: number;
 }
@@ -89,6 +90,42 @@ export class OAuthService {
     };
   }
 
+  async createLoginAuthorizationUrl(): Promise<{ authUrl: string; state: string }> {
+    this.assertConfigured();
+
+    const state = crypto.randomBytes(32).toString("base64url");
+    const codeVerifier = crypto.randomBytes(32).toString("base64url");
+    const codeChallenge = crypto
+      .createHash("sha256")
+      .update(codeVerifier)
+      .digest("base64url");
+
+    const payload: OAuthStatePayload = {
+      developerId: "pending_login",
+      operation: "login",
+      codeVerifier,
+      createdAt: Date.now(),
+    };
+
+    await this.coordinator.setCache(`oauth_state:${state}`, payload, 600);
+
+    const params = new URLSearchParams({
+      client_id: this.config.GOOGLE_CLIENT_ID,
+      redirect_uri: this.config.GOOGLE_REDIRECT_URI,
+      response_type: "code",
+      scope: STORX_LOGIN_SCOPE,
+      prompt: "select_account",
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
+    });
+
+    return {
+      authUrl: `${GOOGLE_AUTH_URL}?${params.toString()}`,
+      state,
+    };
+  }
+
   async consumeState(state: string): Promise<OAuthStatePayload> {
     const cacheKey = `oauth_state:${state}`;
     const payload = await this.coordinator.getCache<OAuthStatePayload>(cacheKey);
@@ -100,8 +137,13 @@ export class OAuthService {
     return payload;
   }
 
-  async exchangeCode(code: string, codeVerifier: string): Promise<ExchangedOAuthTokens> {
+  async exchangeCode(
+    code: string,
+    codeVerifier: string,
+    options: { requireRefreshToken?: boolean } = {}
+  ): Promise<ExchangedOAuthTokens> {
     this.assertConfigured();
+    const requireRefreshToken = options.requireRefreshToken ?? true;
 
     const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
       method: "POST",
@@ -127,7 +169,7 @@ export class OAuthService {
       scope?: string;
     };
 
-    if (!tokens.refresh_token) {
+    if (requireRefreshToken && !tokens.refresh_token) {
       throw new StorXError(
         "DRIVE_ERROR",
         "Google did not issue a refresh token. Please revoke StorX access in your Google Account and try connecting again.",
@@ -144,7 +186,7 @@ export class OAuthService {
 
     return {
       accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
+      refreshToken: tokens.refresh_token ?? "",
       scope: tokens.scope ?? STORX_DRIVE_SCOPE,
       googleAccountId: userInfo.id ?? null,
       googleEmail: userInfo.email ?? "connected-google-user",

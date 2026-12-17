@@ -40,6 +40,13 @@ export class GoogleDriveConnectionService {
 
   async completeCallback(code: string, state: string) {
     const statePayload = await this.oauth.consumeState(state);
+    return this.completeCallbackWithState(code, statePayload);
+  }
+
+  async completeCallbackWithState(
+    code: string,
+    statePayload: { developerId: string; operation: "connect" | "reconnect" | "login"; codeVerifier: string }
+  ) {
     const exchanged = await this.oauth.exchangeCode(code, statePayload.codeVerifier);
 
     // Verify Drive access immediately & initialize StorX root folder idempotently
