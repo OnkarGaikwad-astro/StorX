@@ -1,15 +1,22 @@
 <div align="center">
 
-<img src="apps/dashboard/public/logo.svg" alt="StorX Logo" width="96" height="96" />
+<img src="docs/assets/hero-banner.svg" alt="StorX — Your Drive. Your Data. Your Backend." width="100%" />
 
-# StorX
+<br/><br/>
 
-**Your Drive. Your Data. Your Backend.**
+<img src="apps/dashboard/public/logo.svg" alt="StorX Logo" width="56" height="56" />
 
-*A Google Drive-powered Backend-as-a-Service (BaaS) platform featuring a custom page-based document database engine, write-ahead log (WAL) recovery, object storage, REST API, TypeScript &amp; Flutter SDKs, and a Next.js developer console.*
+### *Turn Google Drive into a Production-Minded BaaS*
 
-[![Live Console](https://img.shields.io/badge/Live_Console-storx--gamma.vercel.app-0F172A?style=for-the-badge&logo=vercel&logoColor=white)](https://storx-gamma.vercel.app)
-[![Live API](https://img.shields.io/badge/Live_API-storx--api.vercel.app-2563EB?style=for-the-badge&logo=fastapi&logoColor=white)](https://storx-api.vercel.app/api/v1/openapi.json)
+<sub>Page-based document database engine • Write-Ahead Log (WAL) recovery • L1/L2 caching • Object storage • TypeScript &amp; Flutter SDKs</sub>
+
+<br/>
+
+[![Live Console](https://img.shields.io/badge/Live_Console-storx--gamma.vercel.app-0F172A?style=for-the-badge&logo=vercel&logoColor=white)](https://storx-gamma.vercel.app/)
+[![Live API](https://img.shields.io/badge/Live_API-storx--api.vercel.app-2563EB?style=for-the-badge&logo=fastapi&logoColor=white)](https://storx-api.vercel.app)
+[![OpenAPI 3.0](https://img.shields.io/badge/OpenAPI_3.0-Specification-10B981?style=for-the-badge&logo=openapiinitiative&logoColor=white)](https://storx-api.vercel.app/api/v1/openapi.json)
+
+**Live Dashboard:** https://storx-gamma.vercel.app/ &nbsp;|&nbsp; **Backend API:** https://storx-api.vercel.app &nbsp;|&nbsp; **OpenAPI Spec:** https://storx-api.vercel.app/api/v1/openapi.json
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-15.5-000000?style=flat-square&logo=nextdotjs&logoColor=white)
@@ -34,6 +41,10 @@ Traditional BaaS platforms lock application data inside vendor-managed databases
 ---
 
 ## System Architecture
+
+<p align="center">
+  <img src="docs/assets/architecture-flow.svg" alt="StorX Animated Architecture Flow" width="100%" />
+</p>
 
 StorX separates **Control Plane** metadata from **Data Plane** application storage across a clean modular monorepo:
 
@@ -65,7 +76,8 @@ flowchart LR
     Adapter -->|"drive.file scope"| Drive
 ```
 
-### Google Drive Storage Layout
+<details>
+<summary><strong>Google Drive Storage Layout</strong> (click to expand)</summary>
 
 Every project is provisioned idempotently inside the developer's Drive using tracked Drive file IDs:
 
@@ -89,6 +101,8 @@ Google Drive/
                 ├── config.json
                 └── metadata.json
 ```
+
+</details>
 
 ---
 
@@ -267,8 +281,8 @@ cd packages/storx_flutter && dart test
 
 ## Deployment
 
-- **Dashboard (`apps/dashboard`)**: Deployed on **Vercel** ([`apps/dashboard/vercel.json`](apps/dashboard/vercel.json)) with `NEXT_PUBLIC_API_URL=https://storx-api.vercel.app`.
-- **API (`apps/api`)**: Deployed on **Vercel** / Node.js with PostgreSQL (`DATABASE_URL`), Redis (`REDIS_URL`), `TOKEN_ENCRYPTION_KEY`, `JWT_SECRET`, and Google OAuth credentials.
+- **Dashboard (`apps/dashboard`)**: Deployed on **Vercel** at https://storx-gamma.vercel.app/ ([`apps/dashboard/vercel.json`](apps/dashboard/vercel.json)) with `NEXT_PUBLIC_API_URL=https://storx-api.vercel.app`.
+- **API (`apps/api`)**: Deployed on **Vercel** at https://storx-api.vercel.app ([OpenAPI Spec](https://storx-api.vercel.app/api/v1/openapi.json)) with PostgreSQL (`DATABASE_URL`), Redis (`REDIS_URL`), `TOKEN_ENCRYPTION_KEY`, `JWT_SECRET`, and Google OAuth credentials.
 
 ---
 

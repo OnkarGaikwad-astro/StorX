@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1200" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#02040a" />
+      <stop offset="50%" stop-color="#060c18" />
+      <stop offset="100%" stop-color="#030711" />
+    </linearGradient>
+
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="200%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="25%" stop-color="#34d399" />
+      <stop offset="50%" stop-color="#a78bfa" />
+      <stop offset="75%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#38bdf8" />
+      <animate attributeName="x1" values="0%;-100%;0%" dur="8s" repeatCount="indefinite" />
+      <animate attributeName="x2" values="200%;100%;200%" dur="8s" repeatCount="indefinite" />
+    </linearGradient>
+
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0" />
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0" />
+    </linearGradient>
+
+    <radialGradient id="orbCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="orbMint" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0" />
+    </radialGradient>
+
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <!-- Base AMOLED Canvas -->
+  <rect width="1200" height="320" rx="24" fill="url(#bgGrad)" />
+  <rect width="1200" height="320" rx="24" fill="url(#grid)" />
+  <rect x="0.75" y="0.75" width="1198.5" height="318.5" rx="23.25" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+
+  <!-- Animated Ambient Orbs -->
+  <circle cx="220" cy="110" r="190" fill="url(#orbCyan)">
+    <animate attributeName="cx" values="220;290;220" dur="10s" repeatCount="indefinite" />
+    <animate attributeName="cy" values="110;155;110" dur="12s" repeatCount="indefinite" />
+  </circle>
+  <circle cx="980" cy="210" r="210" fill="url(#orbMint)">
+    <animate attributeName="cx" values="980;910;980" dur="11s" repeatCount="indefinite" />
+    <animate attributeName="cy" values="210;160;210" dur="9s" repeatCount="indefinite" />
+  </circle>
+
+  <!-- Flowing Data Stream Lines -->
+  <line x1="60" y1="268" x2="1140" y2="268" stroke="rgba(255,255,255,0.07)" stroke-width="1" />
+  <rect x="60" y="266.5" width="140" height="3" rx="1.5" fill="url(#lineGrad)">
+    <animate attributeName="x" values="60;1000;60" dur="5.5s" repeatCount="indefinite" />
+  </rect>
+
+  <!-- Floating Brand Badge -->
+  <g transform="translate(520, 46)">
+    <rect x="0" y="0" width="160" height="28" rx="14" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.35)" stroke-width="1" />
+    <circle cx="18" cy="14" r="4" fill="#34d399">
+      <animate attributeName="opacity" values="1;0.35;1" dur="2s" repeatCount="indefinite" />
+    </circle>
+    <circle cx="18" cy="14" r="7" stroke="#34d399" stroke-width="1" opacity="0.5">
+      <animate attributeName="r" values="4;10;4" dur="2s" repeatCount="indefinite" />
+      <animate attributeName="opacity" values="0.6;0;0.6" dur="2s" repeatCount="indefinite" />
+    </circle>
+    <text x="90" y="18" text-anchor="middle" fill="#e2e8f0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" letter-spacing="0.8">
+      GOOGLE DRIVE BaaS
+    </text>
+  </g>
+
+  <!-- Hero Title -->
+  <text x="600" y="148" text-anchor="middle" fill="url(#titleGrad)" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="74" font-weight="800" letter-spacing="-2">
+    StorX
+  </text>
+
+  <!-- Tagline -->
+  <text x="600" y="192" text-anchor="middle" fill="#ffffff" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="600" letter-spacing="0.4">
+    Your Drive. Your Data. Your Backend.
+  </text>
+
+  <!-- Sub-caption -->
+  <text x="600" y="226" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5">
+    Page-Based Document DB  •  WAL Recovery  •  L1/L2 Cache  •  @storx/sdk  •  storx_flutter
+  </text>
+</svg>
