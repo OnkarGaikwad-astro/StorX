@@ -2,6 +2,31 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  .dark {
+    color-scheme: dark;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    background-color: var(--elevated);
+    color: var(--text-primary);
+    border-color: var(--border);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-secondary);
+    opacity: 0.85;
+  }
+
+  .dark select option {
+    background-color: #0b0b0f;
+    color: #ffffff;
+  }
+}
+
 :root {
   /* Smart_Spend High Contrast Ocean Coast (Light) */
   --bg: #f6f6e9;
